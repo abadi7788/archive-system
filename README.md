@@ -47,9 +47,9 @@ Back up the database before running migrations. `create_all` does not alter exis
 ## Implemented capabilities
 
 - Roles: `admin`, `archiver`, `viewer` (legacy `employee` remains accepted for existing rows).
-- Upload for PDF and supported raster image types; encrypted at rest with the Fernet key; OCR output includes extracted text, summary, classification, keywords and structured metadata.
-- Per-user Gemini key first, then configured system keys in priority order on quota/rate-limit failure. With all keys exhausted the document remains queued.
-- Full-text search over extracted text, summary and keyword metadata; department/type/classification/folder/keyword/date filters.
+- Encrypted uploads with local Arabic/English OCR for supported raster images and scanned PDFs; native PDF text is read directly, with OCR for sparse/raster-bearing pages. TXT/DOCX/XLSX/PPTX text is extracted locally.
+- Gemini is optional: explicit preview analysis produces summary/classification/keywords, and document chat answers from extracted text. Per-user/system key failover and budgets apply only to those provider operations; a missing key or exhausted Google quota does not queue local indexing.
+- Full-text search over extracted text, summary and keyword metadata, plus conservative Arabic normalization (diacritics/tatweel, Alef variants, Arabic/Persian digits) with original-text snippets and a GIN expression index; department/type/classification/folder/keyword/date filters. This is text search, not semantic/vector retrieval.
 - Folder ownership and admin-managed read/write grants; viewer accounts cannot upload, edit or delete.
 - Admin user lifecycle (create, edit username/department/role, deactivate/reactivate), document lifecycle audit records, and step-up protected storage metrics.
 - PDF and image in-browser previews with selectable/copyable OCR text; Gemini Q&A is grounded in the selected document's extracted text.
@@ -59,8 +59,8 @@ Back up the database before running migrations. `create_all` does not alter exis
 
 ## Operational notes
 
-- Set real Google Gemini API keys in deployment secrets. OCR has not been validated against your provider credentials until an authenticated document request succeeds.
-- The API currently processes OCR inline during upload. Quota-exhausted documents are marked queued, but a persistent worker/retry scheduler and admin notification delivery must be configured separately for automated retries.
+- No Google key is required for local OCR/search. Gemini analysis is explicit and sends up to 60,000 text characters to Google; review confidentiality, free-tier eligibility and possible costs before using it. A key is needed for analysis/chat, not indexing.
+- Uploads schedule background extraction; the periodic database-backed pending sweep recovers queued and abandoned jobs. Local OCR runs in a bounded child process, with per-document PostgreSQL locks and per-process concurrency limits. Failed/empty/over-budget files need review or manual reindex, not infinite retries. See [local indexing deployment notes](docs/UI-DEPLOYMENT.md#الفهرسة-المحلية-المستقلة-عن-gemini).
 - Storage provider selection is process-local; migrating providers requires copying encrypted objects while preserving IDs and key configuration. Backups are on-demand (not scheduled); cloud replication is not enabled.
 - Use TLS, a secret manager, strong non-default credentials, reviewed database migrations, backups, rate limiting and an external audit-log retention policy before production.
 
@@ -73,3 +73,21 @@ in fresh temporary directories, and installs offline only after verification.
 Persistent integrity failures stop the build; never disable verification or
 replace an expected hash with an untrusted download's hash. See
 [deployment diagnostics](docs/UI-DEPLOYMENT.md) for lock regeneration and validation limits.
+
+
+## Native local OCR requirements
+
+The backend Docker image installs `tesseract-ocr`, Arabic and English language
+packs, `poppler-utils`, and DejaVu fonts. It checks the binaries/languages and
+runs `backend/verify_local_ocr.py` during the build using a synthetic bilingual
+image and a mixed native/scanned PDF. No API keys or database are needed for
+that smoke test. For non-Docker development install the same native tools on the
+host and make them available on `PATH`.
+
+Defaults limit extraction, **not upload/storage**: 20 MiB input, 50 PDF/image
+frames, 12 million decoded image pixels, 250,000 output characters, 180 seconds
+per job / 30 seconds per native command, 768 MiB per isolated worker, and one
+job per API process. Jobs outside these bounds are not silently reported as
+fully indexed. Scans/handwriting and complex layouts can still need review;
+legacy DOC/XLS/PPT require conversion. Existing completed indexes remain; old
+queued Gemini-dependent jobs use the new local path on the next retry sweep.

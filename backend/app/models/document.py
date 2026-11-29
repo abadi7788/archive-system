@@ -39,3 +39,10 @@ class Document(UUIDPrimaryKey, MetadataMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+
+# Expression index complements the original literal FTS index; source text is
+# never rewritten, so previews and exports retain the original spelling.
+from app.services.search_text import normalized_vector
+ARABIC_SEARCH_INDEX = Index('ix_documents_normalized_fts', normalized_vector(Document.extracted_text), postgresql_using='gin')
+Document.__table__.append_constraint(ARABIC_SEARCH_INDEX)

@@ -4,6 +4,7 @@ import { AppIcon } from './BrandMark';
 import PasswordInput from './components/PasswordInput';
 import type { LocaleCode } from './components/types';
 import { localizeApiError } from './lib/errorLocalizer';
+import { LOCAL_OCR_TEXT } from './lib/localOcrI18n';
 import { getDirection, getTranslations } from './lib/i18n';
 
 type PreviewDoc = {
@@ -25,6 +26,8 @@ export default function DocumentModal({
   language,
   canPrint = false,
   canShare = true,
+  canAnalyze = false,
+  onAnalyzed,
   onDownload,
   onDelete,
   onClose,
@@ -34,6 +37,8 @@ export default function DocumentModal({
   language: LocaleCode;
   canPrint?: boolean;
   canShare?: boolean;
+  canAnalyze?: boolean;
+  onAnalyzed?: () => void;
   onDownload?: () => void;
   onDelete?: () => Promise<void>;
   onClose: () => void;
@@ -48,6 +53,8 @@ export default function DocumentModal({
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState<{ q: string; a: string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysis, setAnalysis] = useState<{ summary: string; keywords: string[] } | null>(null);
   const [sharePassword, setSharePassword] = useState('');
   const [expiry, setExpiry] = useState('24');
   const [shareUrl, setShareUrl] = useState('');
@@ -167,6 +174,18 @@ export default function DocumentModal({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function analyze() {
+    setAnalysisBusy(true); setNotice('');
+    try {
+      const response = await fetch(`/api/v1/documents/${doc.id}/analyze`, { method: 'POST', headers: auth, cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(localizeApiError(data.detail, response.status, language, t));
+      setAnalysis(data);
+      onAnalyzed?.();
+    } catch (error: any) { setNotice(error.message || t.errorGeneric); }
+    finally { setAnalysisBusy(false); }
   }
 
   async function createShare(e: FormEvent) {
@@ -334,16 +353,20 @@ export default function DocumentModal({
         {/* Extracted Text & Metadata Tab */}
         {tab === 'text' && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0A1626]">
+            {canAnalyze && doc.extracted_text?.trim() && <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
+              <button type="button" disabled={analysisBusy} className="btn btn-muted text-xs" onClick={() => void analyze()}><AppIcon name="sparkles" size={14} />{analysisBusy ? '…' : LOCAL_OCR_TEXT[language].analyze}</button>
+              <p className="text-xs text-slate-600 dark:text-slate-300 flex-1 min-w-48">{LOCAL_OCR_TEXT[language].analysisHint}</p>
+            </div>}
             <div className="px-5 sm:px-6 py-4 bg-white dark:bg-[#0F2137] border-b border-slate-200/85 dark:border-slate-800 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-2">
-                {doc.summary && (
+                {(analysis?.summary || doc.summary) && (
                   <p className="text-sm text-[#0F2137] dark:text-slate-200 leading-relaxed" dir="auto">
-                    {doc.summary}
+                    {analysis?.summary || doc.summary}
                   </p>
                 )}
-                {doc.keywords && doc.keywords.length > 0 && (
+                {(analysis?.keywords || doc.keywords || []).length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {doc.keywords.map((kw, idx) => (
+                    {(analysis?.keywords || doc.keywords || []).map((kw, idx) => (
                       <span
                         key={`${kw}-${idx}`}
                         className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 dark:bg-[#132942] text-[#0E7490] dark:text-[#22D3EE] border border-brand-200/80 dark:border-[#0891B2]/30"

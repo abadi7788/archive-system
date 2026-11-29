@@ -121,3 +121,21 @@ class DiagnosticProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['diagnostic']['stage'], 'client')
         self.assertNotIn('http_status', result['diagnostic'])
         self.assertNotIn(SECRET, json.dumps(result))
+
+
+class OptionalAnalysisTests(unittest.IsolatedAsyncioTestCase):
+    async def test_analysis_is_text_only_validated_and_bounded(self):
+        service = GeminiOCRService()
+        raw = {'summary': 'Summary', 'classification': 'report', 'keywords': ['term']}
+        with patch.object(service, 'ask_document', AsyncMock(return_value={'answer': json.dumps(raw), 'processed_by_key': 'test'})) as ask:
+            result = await service.analyze_document('Locally indexed text')
+        self.assertEqual(result['summary'], 'Summary')
+        self.assertEqual(result['analyzed_characters'], 20)
+        self.assertEqual(ask.call_args.args[1], 'Locally indexed text')
+        for value in ['not JSON', json.dumps({'summary': SECRET, 'classification': 'unexpected', 'keywords': []})]:
+            with patch.object(service, 'ask_document', AsyncMock(return_value={'answer': value, 'processed_by_key': 'test'})):
+                from app.services.gemini_service import GeminiRequestFailed
+                with self.assertRaises(GeminiRequestFailed) as error:
+                    await service.analyze_document('text')
+                self.assertEqual(error.exception.reason, 'invalid_response')
+                self.assertNotIn(SECRET, str(error.exception))

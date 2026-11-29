@@ -1,0 +1,24 @@
+name: Local OCR container check
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/local-ocr-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-ocr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Dockerfile verifies locked Python dependencies, native binaries/languages,
+      # and a real bilingual image + mixed PDF, without application credentials.
+      - name: Build and exercise native OCR
+        run: docker build --progress=plain -t archive-local-ocr-check ./backend

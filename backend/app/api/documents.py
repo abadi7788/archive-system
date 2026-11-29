@@ -29,8 +29,8 @@ from app.models.document import Document
 from app.models.folder import Folder, FolderGrant
 from app.models.taxonomy import DocumentStar
 from app.models.user import User, UserRole
-from app.services.gemini_service import AllGeminiKeysExhausted, GeminiOCRService, GeminiRequestFailed
 from app.services.storage_service import get_storage
+from app.services.local_ocr import extract_document_text, LocalExtractionError
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ async def _run_ocr_background(
             await session.commit()
             if doc.file_size > settings.extraction_max_bytes or Path(doc.file_name).suffix.lower() in {".doc", ".xls", ".ppt"}:
                 doc.processing_status = "stored"
-                doc.processing_error = None
+                doc.processing_error = 'ocr_limits' if doc.file_size > settings.extraction_max_bytes else 'ocr_unsupported_format'
                 await session.commit()
                 return
             content = await get_storage().get(storage_key)
@@ -157,7 +157,13 @@ async def _run_ocr_background(
                 text_content = await asyncio.to_thread(extract_local_text, content, doc.file_name)
                 out = {"extracted_text": text_content, "processed_by_key": "local-office-text"}
             else:
-                out = await GeminiOCRService().extract(content, mime_type, user_key_encrypted=user_key_encrypted)
+                extracted = await extract_document_text(content, mime_type)
+                out = {'extracted_text': extracted['text'], 'processed_by_key': extracted['method']}
+                doc.metadata_json = (doc.metadata_json or {}) | {'local_extraction': {
+                    'version': 1, 'pages': extracted.get('pages'), 'ocr_pages': extracted.get('ocr_pages'),
+                }}
+            if not out['extracted_text'].strip():
+                raise LocalExtractionError('ocr_no_text')
             doc.extracted_text = out["extracted_text"]
             doc.summary = out.get("summary") or doc.summary
             doc.processed_by_key = out.get("processed_by_key")
@@ -166,19 +172,17 @@ async def _run_ocr_background(
             if extracted_keywords and not doc.keywords:
                 doc.keywords = extracted_keywords
             doc.metadata_json = (doc.metadata_json or {}) | out.get("metadata", {}) | {
-                "language": out.get("language"),
-                "document_type": out.get("document_type"),
+                **{field: out[field] for field in ('language', 'document_type') if out.get(field)},
                 "keywords": doc.keywords,
             }
             doc.department = doc.department or out.get("metadata", {}).get("department")
             doc.processing_status = "completed"
             doc.processing_error = None
-        except AllGeminiKeysExhausted as exc:
-            doc.processing_status = "queued"
-            doc.processing_error = exc.reason
-        except GeminiRequestFailed as exc:
-            doc.processing_status = "queued"
-            doc.processing_error = exc.reason
+        except LocalExtractionError as exc:
+            # Dependency failures can recover after deployment; malformed/empty or
+            # over-budget documents require review, not an infinite retry loop.
+            doc.processing_status = 'queued' if exc.code == 'ocr_dependency_unavailable' else 'stored' if exc.code == 'ocr_no_text' else 'failed'
+            doc.processing_error = exc.code
         except Exception as exc:
             logger.warning("Background extraction failed for document %s (%s)", document_id, type(exc).__name__)
             doc.processing_status = "failed"
@@ -186,7 +190,7 @@ async def _run_ocr_background(
         await session.commit()
 
 
-async def run_ocr_background(document_id: uuid.UUID, storage_key: str, mime_type: str, user_key_encrypted: str | None = None) -> None:
+async def _run_ocr_locked(document_id: uuid.UUID, storage_key: str, mime_type: str, user_key_encrypted: str | None = None) -> None:
     from sqlalchemy import text
     # Transaction-scoped advisory lock survives helper commits and is released on
     # cancellation/process loss by PostgreSQL. Other workers skip an in-flight job.
@@ -198,13 +202,26 @@ async def run_ocr_background(document_id: uuid.UUID, storage_key: str, mime_type
             doc = await lock_db.get(Document, document_id)
             if not doc or doc.deleted_at is not None or doc.processing_status == 'completed':
                 return
-            # Resolve the current personal key instead of a stale queued copy.
-            owner = await lock_db.get(User, doc.user_id)
-            await _run_ocr_background(document_id, storage_key, mime_type, owner.gemini_key_encrypted if owner else None)
+            # Local indexing does not read or forward personal/provider keys.
+            await _run_ocr_background(document_id, storage_key, mime_type)
+
+
+_indexing_slots = None
+_indexing_loop = None
+
+
+async def run_ocr_background(document_id: uuid.UUID, storage_key: str, mime_type: str, user_key_encrypted: str | None = None) -> None:
+    global _indexing_slots, _indexing_loop
+    loop = asyncio.get_running_loop()
+    if _indexing_slots is None or _indexing_loop is not loop:
+        _indexing_slots, _indexing_loop = asyncio.Semaphore(settings.local_ocr_concurrency), loop
+    # Bound storage reads AND native jobs before acquiring database connections.
+    async with _indexing_slots:
+        await _run_ocr_locked(document_id, storage_key, mime_type, user_key_encrypted)
 
 
 async def run_ocr_batch_background(document_jobs: list[tuple[uuid.UUID, str, str, str | None]]) -> None:
-    """Sequentially re-index queued documents in the background without overwhelming quotas."""
+    """Sequentially re-index queued documents within local resource limits."""
     for doc_id, storage_key, mime_type, user_key_encrypted in document_jobs:
         await run_ocr_background(doc_id, storage_key, mime_type, user_key_encrypted)
 

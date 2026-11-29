@@ -17,6 +17,8 @@ async def lifespan(_: FastAPI):
     from app.core.security import hash_password
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        from app.models.document import ARABIC_SEARCH_INDEX
+        await conn.run_sync(lambda sync: ARABIC_SEARCH_INDEX.create(sync, checkfirst=True))
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS retry_after TIMESTAMPTZ"))
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS last_error_code VARCHAR(48)"))
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ"))

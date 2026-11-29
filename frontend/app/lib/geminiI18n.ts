@@ -1,3 +1,4 @@
+import { LOCAL_OCR_TEXT } from './localOcrI18n';
 import type { LocaleCode } from '../components/types';
 
 const en = {
@@ -17,7 +18,7 @@ const en = {
 type Copy = typeof en;
 
 // These workflow messages are complete in every supported locale.
-export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
+const BASE_GEMINI_TEXT: Record<LocaleCode, Copy> = {
   en,
   ar: {
     showKey: 'إظهار مفتاح Gemini', hideKey: 'إخفاء مفتاح Gemini',
@@ -161,7 +162,10 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
   },
 };
 
+export const GEMINI_TEXT = Object.fromEntries(Object.entries(BASE_GEMINI_TEXT).map(([locale, copy]) => [locale, { ...copy, help: LOCAL_OCR_TEXT[locale as LocaleCode].help }])) as Record<LocaleCode, Copy>;
+
 export function indexingMessage(code: string | null | undefined, locale: LocaleCode): string {
   const text = GEMINI_TEXT[locale];
+  if (code?.startsWith('ocr_') && Object.prototype.hasOwnProperty.call(LOCAL_OCR_TEXT[locale], code)) return LOCAL_OCR_TEXT[locale][code as keyof typeof LOCAL_OCR_TEXT.en];
   return code && Object.prototype.hasOwnProperty.call(text, code) ? text[code as keyof Copy] : text.keys_unavailable;
 }
