@@ -55,6 +55,7 @@ const PREF_THEME_KEY = 'archive-pref-theme';
 type SectionKey = 'archive' | 'team' | 'upload' | 'trash' | 'settings';
 
 type PreviewDocState = {
+  can_manage?: boolean;
   id: string;
   file_name: string;
   mime_type?: string;
@@ -837,6 +838,12 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
 
   async function handlePreviewDoc(doc: DocItem) {
     try {
+      // List/search responses contain snippets, not the complete document text.
+      // Fetch authorized details on demand instead of displaying a truncated list value.
+      const detailsResponse = await apiFetch(`/documents/${doc.id}`);
+      if (!detailsResponse.ok) throw new Error(await parseErrorDetail(detailsResponse, t.errorGeneric));
+      const details = await detailsResponse.json();
+      const full = details?.id === doc.id ? { ...doc, ...details } : doc;
       const res = await apiFetch(`/documents/${doc.id}/file?inline=true`);
       if (!res.ok) {
         const msg = await parseErrorDetail(res, t.errorGeneric);
@@ -855,12 +862,13 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
         file_name: doc.file_name,
         mime_type: doc.mime_type || blob.type,
         objectUrl,
-        extracted_text: doc.extracted_text || '',
-        summary: doc.summary || '',
-        classification: doc.classification || '',
-        department: doc.department || '',
+        can_manage: full.can_manage,
+        extracted_text: full.extracted_text || '',
+        summary: full.summary || '',
+        classification: full.classification || '',
+        department: full.department || '',
         owner_name: doc.owner_name || doc.owner_username || null,
-        keywords: doc.keywords || [],
+        keywords: full.keywords || [],
       });
     } catch (err: any) {
       pushToast('err', err?.message || t.errorGeneric);
@@ -2138,6 +2146,9 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
       {/* Quick Preview Modal */}
       {previewDoc && (
         <DocumentModal
+          key={previewDoc.id}
+          canAnalyze={Boolean(user.role === 'admin' || (user.role !== 'viewer' && previewDoc.can_manage))}
+          onAnalyzed={() => { void loadDocuments(); }}
           doc={previewDoc}
           token={token}
           language={locale}

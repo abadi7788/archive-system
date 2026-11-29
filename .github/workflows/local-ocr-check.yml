@@ -1,0 +1,37 @@
+name: Local OCR container check
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/local-ocr-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-ocr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Dockerfile verifies locked Python dependencies, native binaries/languages,
+      # and a real bilingual image + mixed PDF, without application credentials.
+      - name: Build and exercise native OCR
+        shell: bash
+        run: |
+          set -o pipefail
+          if docker build --progress=plain -t archive-local-ocr-check ./backend 2>&1 | tee "$RUNNER_TEMP/ocr-build.log"; then
+            echo 'Native local OCR container smoke passed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Surface the bounded synthetic-build failure in the Checks API too.
+            detail=$(tail -25 "$RUNNER_TEMP/ocr-build.log" | tail -c 3500)
+            detail=${detail//'%'/'%25'}
+            detail=${detail//$'\r'/'%0D'}
+            detail=${detail//$'\n'/'%0A'}
+            echo "::error title=Native OCR build failed::$detail"
+            exit 1
+          fi

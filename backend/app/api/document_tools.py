@@ -80,6 +80,46 @@ async def chat_with_document(
     return answer
 
 
+@router.post('/documents/{document_id}/analyze')
+async def analyze_document(
+    document_id: uuid.UUID,
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    doc = await db.get(Document, document_id)
+    if not doc or doc.deleted_at is not None:
+        raise HTTPException(404, 'Document not found')
+    if not await _can_write_doc(doc, user, db):
+        raise HTTPException(403, 'Write access required')
+    if not doc.extracted_text or not doc.extracted_text.strip():
+        raise HTTPException(409, 'Document text indexing is not ready yet')
+    indexed_text = doc.extracted_text
+    try:
+        result = await GeminiOCRService().analyze_document(indexed_text, user_key_encrypted=user.gemini_key_encrypted)
+    except AllGeminiKeysExhausted:
+        raise HTTPException(503, 'Service is currently rate limited') from None
+    except GeminiRequestFailed:
+        raise HTTPException(502, 'Document query service is temporarily unavailable') from None
+    # Permissions/deletion may change while awaiting the provider; recheck them.
+    await db.refresh(doc)
+    await db.refresh(user)
+    if not user.is_active or doc.deleted_at is not None or not await _can_write_doc(doc, user, db):
+        raise HTTPException(403, 'Write access required')
+    if doc.extracted_text != indexed_text:
+        raise HTTPException(409, 'Document text changed; retry analysis')
+    doc.summary = result['summary']
+    # Preserve classifications/keywords manually assigned by an operator.
+    doc.classification = doc.classification or result['classification']
+    doc.keywords = doc.keywords or result['keywords']
+    doc.metadata_json = (doc.metadata_json or {}) | {'keywords': doc.keywords, 'gemini_analysis': {
+        'analyzed_characters': result['analyzed_characters'], 'source_characters': len(indexed_text),
+    }}
+    db.add(AuditLog(actor_id=user.id, action='document.analyzed', resource_type='document', resource_id=str(doc.id),
+                    detail={'analyzed_characters': result['analyzed_characters']}))
+    await db.commit()
+    return {'summary': doc.summary, 'classification': doc.classification, 'keywords': doc.keywords}
+
+
 @router.post("/documents/{document_id}/share", status_code=201)
 async def create_share(
     document_id: uuid.UUID,

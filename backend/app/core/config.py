@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = 90.0
     ocr_retry_interval_seconds: int = Field(default=120, ge=5, le=3600)
     ocr_retry_batch_size: int = Field(default=20, ge=1, le=200)
+    local_ocr_concurrency: int = Field(default=1, ge=1, le=4)
+    local_ocr_timeout_seconds: int = Field(default=180, ge=10, le=1800)
+    local_ocr_page_timeout_seconds: int = Field(default=30, ge=5, le=300)
+    local_ocr_max_pages: int = Field(default=50, ge=1, le=1000)
+    local_ocr_max_pixels: int = Field(default=12_000_000, ge=100_000, le=50_000_000)
+    local_ocr_memory_mb: int = Field(default=768, ge=256, le=4096)
 
     master_encryption_key: SecretStr
     master_admin_password: SecretStr

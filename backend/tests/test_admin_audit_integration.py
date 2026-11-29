@@ -180,9 +180,9 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
         async def extraction(*args, **kwargs):
             await asyncio.sleep(0.05)
-            return {'extracted_text': 'Indexed exactly once'}
+            return {'text': 'Indexed exactly once', 'method': 'local-image-ocr', 'pages': 1, 'ocr_pages': 1}
         provider = AsyncMock(side_effect=extraction)
-        with patch('app.api.documents.GeminiOCRService.extract', provider), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'image'))):
+        with patch('app.api.documents.extract_document_text', provider), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'image'))):
             await asyncio.gather(*(run_ocr_background(doc.id, doc.file_path, doc.mime_type) for _ in range(3)))
         self.assertEqual(provider.await_count, 1)
         async with self.Session() as db:
@@ -216,7 +216,7 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
         from app.models.document import Document
         from app.services.ocr_retry import retry_pending_batch
         from app.core.config import settings
-        from app.services.gemini_service import AllGeminiKeysExhausted, GeminiRequestFailed
+        from app.services.local_ocr import LocalExtractionError
         from app.api.documents import run_ocr_background
         for initial_status in ['queued', 'processing']:
             async with self.Session() as db:
@@ -225,8 +225,8 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 db.add(doc)
                 await db.commit()
             cursor_before = uuid.UUID(int=doc.id.int - 1)
-            provider = AsyncMock(side_effect=[AllGeminiKeysExhausted([]), GeminiRequestFailed('Temporary provider outage'), {'extracted_text': 'Automatically indexed'}])
-            with patch.object(settings, 'ocr_retry_batch_size', 1), patch('app.api.documents.GeminiOCRService.extract', provider), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'image'))):
+            provider = AsyncMock(side_effect=[LocalExtractionError('ocr_dependency_unavailable'), LocalExtractionError('ocr_dependency_unavailable'), {'text': 'Automatically indexed', 'method': 'local-image-ocr', 'pages': 1, 'ocr_pages': 1}])
+            with patch.object(settings, 'ocr_retry_batch_size', 1), patch('app.api.documents.extract_document_text', provider), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'image'))):
                 for expected in ['queued', 'queued', 'completed']:
                     cursor, acquired = await retry_pending_batch(cursor_before)
                     self.assertTrue(acquired)
@@ -331,7 +331,7 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json()[0]['id'], ids[1])
         self.assertNotIn('second-primary-' + self.prefix, result.text)
 
-    async def test_image_and_pdf_uploads_are_automatically_indexed_with_gemini(self):
+    async def test_image_and_pdf_uploads_are_automatically_indexed_without_gemini(self):
         import base64, io, json
         from reportlab.pdfgen import canvas
         from app.models.document import Document
@@ -339,10 +339,10 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
         pdf = canvas.Canvas(payload); pdf.drawString(20, 100, 'PDF OCR test'); pdf.save()
         from app.services.gemini_service import PROBE_IMAGE
         png = PROBE_IMAGE
-        provider = AsyncMock(return_value=SimpleNamespace(text=json.dumps({'extracted_text': 'Verified OCR ' + self.prefix})))
+        provider = AsyncMock(return_value={'text': 'Verified OCR ' + self.prefix, 'method': 'local-image-ocr', 'pages': 1, 'ocr_pages': 1})
         client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=provider), aclose=AsyncMock()))
         key = 'OCR-provider-' + self.prefix
-        with patch('app.services.gemini_service.load_active_db_gemini_keys', AsyncMock(return_value=[('primary', key)])), patch('app.services.gemini_service.genai.Client', return_value=client):
+        with patch('app.api.documents.extract_document_text', provider), patch('app.services.gemini_service.genai.Client', side_effect=AssertionError('Local indexing must not use Gemini')):
             for index, (name, mime, content) in enumerate([('image.png', 'image/png', png), ('document.pdf', 'application/pdf', payload.getvalue())]):
                 if index == 0:
                     response = await self.client.post('/api/v1/documents/upload', headers=self.headers, files={'file': (self.prefix + name, content, mime)})
@@ -578,3 +578,128 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 saved = await db.get(User, employee_id)
                 self.assertIsNone(saved.gemini_key_encrypted)
                 self.assertTrue(verify_password(replacement, saved.password_hash))
+
+    async def test_local_ocr_is_searchable_with_arabic_normalization_and_permissions(self):
+        from app.models.document import Document
+        from app.api.documents import run_ocr_background
+        source = 'إِجازة أَحمد رقم ١٢٣\n' + ('نص محفوظ دون تغيير ' * 80) + 'نهاية المستند'
+        async with self.Session() as db:
+            doc = Document(user_id=self.admin.id, file_name='Scan-' + self.prefix + '.png', file_path='local-search/' + self.prefix,
+                           mime_type='image/png', file_size=30, processing_status='queued', processing_error='missing_key')
+            hidden = Document(user_id=self.viewer.id, file_name='Hidden-' + self.prefix + '.png', file_path='hidden-search/' + self.prefix,
+                              mime_type='image/png', file_size=30, extracted_text=source, processing_status='completed')
+            db.add_all([doc, hidden]); await db.commit()
+        result = {'text': source, 'method': 'local-image-ocr', 'pages': 1, 'ocr_pages': 1}
+        with patch('app.api.documents.extract_document_text', AsyncMock(return_value=result)), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'local image'))), patch('app.services.gemini_service.genai.Client', side_effect=AssertionError('must not use cloud')):
+            await run_ocr_background(doc.id, doc.file_path, doc.mime_type)
+        for term in ['اجازة احمد', '123', 'نهاية المستند']:
+            response = await self.client.get('/api/v1/search', headers=self.headers, params={'q': term})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn(str(doc.id), [row['id'] for row in response.json()])
+            row = next(row for row in response.json() if row['id'] == str(doc.id))
+            self.assertIn('⟦', row['snippet'])
+            self.assertEqual(row['status'], 'completed')
+        response = await self.client.get('/api/v1/search', headers=self.viewer_headers, params={'q': 'اجازة احمد'})
+        self.assertNotIn(str(doc.id), [row['id'] for row in response.json()])
+        details = await self.client.get('/api/v1/documents/' + str(doc.id), headers=self.headers)
+        self.assertEqual(details.json()['extracted_text'], source)
+        async with self.Session() as db:
+            saved = await db.get(Document, doc.id)
+            self.assertEqual(saved.extracted_text, source)
+            self.assertEqual(saved.processed_by_key, 'local-image-ocr')
+            self.assertIsNone(saved.processing_error)
+
+    async def test_local_extraction_failure_preserves_prior_searchable_text(self):
+        from app.models.document import Document
+        from app.api.documents import run_ocr_background
+        from app.services.local_ocr import LocalExtractionError
+        for code, expected in [('ocr_no_text', 'stored'), ('ocr_limits', 'failed'), ('ocr_timeout', 'failed'), ('ocr_dependency_unavailable', 'queued')]:
+            async with self.Session() as db:
+                doc = Document(user_id=self.admin.id, file_name='Review.png', file_path='local-review/' + code + self.prefix,
+                               mime_type='image/png', file_size=10, extracted_text='Previously searchable text', processing_status='queued')
+                db.add(doc); await db.commit()
+            with patch('app.api.documents.extract_document_text', AsyncMock(side_effect=LocalExtractionError(code))), patch('app.api.documents.get_storage', return_value=SimpleNamespace(get=AsyncMock(return_value=b'image'))):
+                await run_ocr_background(doc.id, doc.file_path, doc.mime_type)
+            async with self.Session() as db:
+                saved = await db.get(Document, doc.id)
+                self.assertEqual(saved.processing_status, expected)
+                self.assertEqual(saved.processing_error, code)
+                self.assertEqual(saved.extracted_text, 'Previously searchable text')
+
+    async def test_optional_gemini_analysis_failure_cannot_block_or_erase_local_index(self):
+        from app.models.document import Document
+        from app.services.gemini_service import AllGeminiKeysExhausted
+        text = 'Local OCR text remains searchable independently of Google.'
+        async with self.Session() as db:
+            doc = Document(user_id=self.admin.id, file_name='Local.pdf', file_path='optional-analysis/' + self.prefix,
+                           mime_type='application/pdf', file_size=50, extracted_text=text, processing_status='completed',
+                           classification='manual-classification', keywords=['manual'])
+            db.add(doc); await db.commit()
+        path = '/api/v1/documents/' + str(doc.id) + '/analyze'
+        with patch('app.api.document_tools.GeminiOCRService.analyze_document', AsyncMock(side_effect=AllGeminiKeysExhausted([]))):
+            response = await self.client.post(path, headers=self.headers)
+            self.assertEqual(response.status_code, 503)
+        async with self.Session() as db:
+            saved = await db.get(Document, doc.id)
+            self.assertEqual(saved.extracted_text, text)
+            self.assertEqual(saved.processing_status, 'completed')
+            self.assertIsNone(saved.processing_error)
+        analysis = {'summary': 'Optional summary', 'classification': 'report', 'keywords': ['suggestion'], 'analyzed_characters': len(text)}
+        with patch('app.api.document_tools.GeminiOCRService.analyze_document', AsyncMock(return_value=analysis)) as provider:
+            response = await self.client.post(path, headers=self.viewer_headers)
+            self.assertEqual(response.status_code, 403)
+            provider.assert_not_awaited()
+            response = await self.client.post(path, headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text)
+        async with self.Session() as db:
+            saved = await db.get(Document, doc.id)
+            self.assertEqual(saved.summary, 'Optional summary')
+            self.assertEqual(saved.extracted_text, text)
+            self.assertEqual(saved.classification, 'manual-classification')
+            self.assertEqual(saved.keywords, ['manual'])
+            self.assertEqual(saved.processing_status, 'completed')
+
+    async def test_optional_analysis_rechecks_revoked_permissions_and_changed_text(self):
+        from app.models.document import Document
+        from app.models.user import UserRole
+        from app.services.gemini_service import GeminiOCRService
+        async with self.Session() as db:
+            doc = Document(user_id=self.admin.id, file_name='Race.pdf', file_path='analysis-race/' + self.prefix,
+                           mime_type='application/pdf', file_size=50, extracted_text='Before', processing_status='completed')
+            db.add(doc); await db.commit()
+        async def changed(*args, **kwargs):
+            async with self.Session() as db:
+                saved = await db.get(Document, doc.id)
+                saved.extracted_text = 'New locally indexed version'
+                await db.commit()
+            return {'summary': 'Stale summary', 'classification': 'other', 'keywords': [], 'analyzed_characters': 6}
+        path = '/api/v1/documents/' + str(doc.id) + '/analyze'
+        with patch.object(GeminiOCRService, 'analyze_document', side_effect=changed):
+            response = await self.client.post(path, headers=self.headers)
+            self.assertEqual(response.status_code, 409, response.text)
+        async def revoked(*args, **kwargs):
+            async with self.Session() as db:
+                user = await db.get(type(self.admin), self.admin.id)
+                user.role = UserRole.VIEWER
+                await db.commit()
+            return {'summary': 'Unauthorized summary', 'classification': 'other', 'keywords': [], 'analyzed_characters': 10}
+        with patch.object(GeminiOCRService, 'analyze_document', side_effect=revoked):
+            response = await self.client.post(path, headers=self.headers)
+            self.assertEqual(response.status_code, 403, response.text)
+        async with self.Session() as db:
+            saved = await db.get(Document, doc.id)
+            self.assertIsNone(saved.summary)
+            self.assertEqual(saved.extracted_text, 'New locally indexed version')
+            self.assertEqual(saved.processing_status, 'completed')
+
+    async def test_arabic_search_index_migration_is_idempotent_and_usable(self):
+        from pathlib import Path
+        from sqlalchemy import text
+        sql = (Path(__file__).resolve().parents[1] / 'migrations/011_local_text_search.sql').read_text()
+        async with self.Session() as db:
+            await db.execute(text(sql))
+            await db.execute(text(sql))
+            await db.execute(text('SET LOCAL enable_seqscan = off'))
+            expression = sql.split('USING gin (', 1)[1].rsplit(');', 1)[0]
+            plan = await db.execute(text("EXPLAIN SELECT id FROM documents WHERE " + expression + " @@ websearch_to_tsquery('simple', 'اجازة')"))
+            self.assertIn('ix_documents_normalized_fts', '\n'.join(row[0] for row in plan))

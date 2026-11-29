@@ -17,6 +17,7 @@ from app.api.access import (
 from app.api.deps import current_user
 from app.api.documents import build_folder_breadcrumbs, format_document_path
 from app.services.indexing_status import indexing_reason
+from app.services.search_text import normalize_text, normalized_offsets, normalized_sql, normalized_vector
 from app.db import get_db
 from app.models.document import Document
 from app.models.taxonomy import DocumentStar
@@ -34,7 +35,8 @@ def _build_highlighted_snippet(text: str | None, query_str: str, ts_headline_val
     tokens = [tok for tok in re.split(r"\s+", query_str.strip()) if tok]
     if not tokens:
         return source[:320]
-    lower_source = source.lower()
+    lower_source, offsets = normalized_offsets(source)
+    tokens = [normalize_text(tok) for tok in tokens if normalize_text(tok)]
     best_idx = -1
     for tok in tokens:
         idx = lower_source.find(tok.lower())
@@ -42,11 +44,16 @@ def _build_highlighted_snippet(text: str | None, query_str: str, ts_headline_val
             best_idx = idx
     if best_idx == -1:
         return source[:320]
+    best_idx = offsets[best_idx]
     start = max(0, best_idx - 110)
     end = min(len(source), best_idx + 210)
     window = source[start:end]
-    pattern = re.compile("|".join(re.escape(tok) for tok in sorted(tokens, key=len, reverse=True)), re.IGNORECASE)
-    highlighted = pattern.sub(lambda m: f"⟦{m.group(0)}⟧", window)
+    normalized, mapping = normalized_offsets(window)
+    pattern = re.compile('|'.join(re.escape(tok) for tok in sorted(tokens, key=len, reverse=True)), re.IGNORECASE)
+    ranges = [(mapping[hit.start()], mapping[hit.end()-1] + 1) for hit in pattern.finditer(normalized)]
+    highlighted = window
+    for begin, finish in reversed(ranges):
+        highlighted = highlighted[:begin] + '⟦' + highlighted[begin:finish] + '⟧' + highlighted[finish:]
     prefix = "…" if start > 0 else ""
     suffix = "…" if end < len(source) else ""
     return f"{prefix}{highlighted}{suffix}"
@@ -95,6 +102,8 @@ async def search_documents(
         query = query.where(
             or_(
                 Document.search_vector.op("@@")(tsquery),
+                normalized_vector(Document.extracted_text).op('@@')(func.websearch_to_tsquery('simple', normalize_text(cleaned_q))),
+                normalized_sql(Document.extracted_text).ilike('%' + normalize_text(cleaned_q) + '%'),
                 Document.extracted_text.ilike(like_pattern),
                 Document.file_name.ilike(like_pattern),
                 Document.summary.ilike(like_pattern),
@@ -129,7 +138,7 @@ async def search_documents(
 
     if cleaned_q:
         tsquery = func.websearch_to_tsquery("simple", cleaned_q)
-        query = query.order_by(func.ts_rank(Document.search_vector, tsquery).desc(), Document.created_at.desc())
+        query = query.order_by(func.greatest(func.ts_rank(Document.search_vector, tsquery), func.ts_rank(normalized_vector(Document.extracted_text), func.websearch_to_tsquery('simple', normalize_text(cleaned_q)))).desc(), Document.created_at.desc())
         headline = func.ts_headline(
             "simple",
             func.coalesce(Document.extracted_text, ""),

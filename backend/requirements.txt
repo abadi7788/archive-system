@@ -16,3 +16,6 @@ arabic-reshaper>=3,<4
 python-bidi>=0.6,<1
 
 olefile>=0.47,<1
+
+# Used directly for bounded image preprocessing; already pinned in requirements.lock.
+Pillow>=13,<14

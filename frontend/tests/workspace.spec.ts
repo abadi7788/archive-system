@@ -1069,3 +1069,61 @@ test('employee passwords and Gemini keys use independent fields and request payl
   expect(Object.fromEntries(new URLSearchParams(logins[0]))).toEqual({ username: 'actual.account', password: 'Actual-login-password42!' });
   expect(logins[0]).not.toContain(key);
 });
+
+// Local indexing never relies on provider status. Detail retrieval is essential:
+// list/search responses may contain only a snippet or no extracted_text at all.
+for (const role of ['admin', 'viewer'] as const) {
+  test(`local OCR full preview and optional Gemini analysis ${role}`, async ({ page }) => {
+    await mockApi(page); await loginFixture(page);
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { ...user, role } }));
+    const fullText = 'إجازة أحمد رقم ١٢٣\n' + 'نص محلي طويل '.repeat(150) + '\nنهاية النص الكامل';
+    await page.route('**/api/v1/search*', route => route.fulfill({ json: [{ ...documents[0], extracted_text: undefined, summary: '' }] }));
+    let detailCalls = 0, analysisCalls = 0;
+    await page.route('**/api/v1/documents/doc-0', route => {
+      detailCalls++;
+      return route.fulfill({ json: { ...documents[0], can_manage: role === 'admin', extracted_text: fullText, summary: '' } });
+    });
+    await page.route('**/api/v1/documents/doc-0/analyze', route => {
+      analysisCalls++;
+      return analysisCalls === 1
+        ? route.fulfill({ status: 503, json: { detail: 'Service is currently rate limited' } })
+        : route.fulfill({ json: { summary: 'ملخص اختياري من Gemini', keywords: ['تجربة'], classification: 'report' } });
+    });
+    await page.goto('/');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await page.locator('tbody tr').first().dblclick();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'النص المستخرج', exact: true }).click();
+    await expect(dialog.getByText(fullText, { exact: true })).toBeVisible();
+    expect(detailCalls).toBe(1);
+    const analyze = dialog.getByRole('button', { name: 'تحليل باستخدام Gemini', exact: true });
+    if (role === 'viewer') {
+      await expect(analyze).toHaveCount(0);
+    } else {
+      await expect(dialog.getByText(/60,000/)).toBeVisible();
+      await analyze.click();
+      await expect(analyze).toBeEnabled();
+      await expect(dialog.getByText(fullText, { exact: true })).toBeVisible();
+      await analyze.click();
+      await expect(dialog.getByText('ملخص اختياري من Gemini', { exact: true })).toBeVisible();
+      await expect(dialog.getByText(fullText, { exact: true })).toBeVisible();
+      expect(analysisCalls).toBe(2);
+    }
+  });
+}
+
+test('local OCR notices and optional analysis disclosure cover every locale', async () => {
+  const { LOCAL_OCR_TEXT } = await import('../app/lib/localOcrI18n');
+  const keys = Object.keys(LOCAL_OCR_TEXT.en);
+  expect(Object.keys(LOCAL_OCR_TEXT)).toHaveLength(11);
+  for (const [locale, copy] of Object.entries(LOCAL_OCR_TEXT)) {
+    expect(Object.keys(copy)).toEqual(keys);
+    for (const value of Object.values(copy)) expect(value.trim().length).toBeGreaterThan(8);
+    expect(GEMINI_TEXT[locale as keyof typeof GEMINI_TEXT].help).toBe(copy.help);
+    expect(copy.analysisHint).toMatch(/60[,. ]000/);
+    expect(copy.analysisHint).toContain('Google');
+    expect(indexingMessage('ocr_limits', locale as keyof typeof GEMINI_TEXT)).toBe(copy.ocr_limits);
+    expect(indexingMessage('ocr_no_text', locale as keyof typeof GEMINI_TEXT)).toBe(copy.ocr_no_text);
+  }
+});
