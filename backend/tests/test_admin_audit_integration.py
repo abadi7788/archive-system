@@ -447,3 +447,74 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json()['code'], 'daily_limit')
         provider.assert_awaited_once()
         wake.assert_not_called()
+
+    async def test_safe_probe_diagnostics_persist_clear_and_stay_admin_only(self):
+        from google.genai.errors import ClientError
+        from app.models.audit_log import AuditLog
+        from app.services.gemini_usage import locked_usage, usage_snapshot
+        from sqlalchemy import select
+        secret = 'AIzaDiagnostic_' + self.prefix
+        created = await self.client.post('/api/v1/admin/gemini-keys', headers=self.headers,
+                                         json={'label': self.prefix, 'api_key': secret, 'daily_limit': 5})
+        key_id = created.json()['id']
+        path = '/api/v1/admin/gemini-keys/' + key_id + '/test'
+        # Emulate an old blanket-403 permanent flag. An explicit new probe must
+        # replace it with the current classification, without resetting counters.
+        async with self.Session() as db:
+            row = await locked_usage(db, secret)
+            row.provider_disabled = True
+            row.last_error_code = 'invalid_key'
+            await db.commit()
+        error = ClientError(403, {'error': {'status': 'PERMISSION_DENIED', 'message': 'private ' + secret,
+                                           'details': [{'reason': 'SERVICE_DISABLED', 'metadata': {'key': secret}}]}})
+        generate = AsyncMock(side_effect=[error, SimpleNamespace(text='OK')])
+        client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate), aclose=AsyncMock()))
+        with patch('app.services.gemini_service.genai.Client', return_value=client), patch('app.api.admin.request_ocr_retry') as wake:
+            self.assertEqual((await self.client.post(path, headers=self.viewer_headers)).status_code, 403)
+            generate.assert_not_awaited()
+            result = await self.client.post(path, headers=self.headers)
+            diagnostic = result.json()['diagnostic']
+            self.assertEqual(diagnostic, {'reason': 'api_disabled', 'http_status': 403, 'provider_status': 'PERMISSION_DENIED', 'stage': 'generate'})
+            self.assertNotIn(secret, result.text)
+            wake.assert_not_called()
+            self.assertEqual((await self.client.get('/api/v1/admin/gemini-keys', headers=self.viewer_headers)).status_code, 403)
+            listed = (await self.client.get('/api/v1/admin/gemini-keys', headers=self.headers)).json()
+            saved = next(row for row in listed if row['id'] == key_id)
+            self.assertEqual(saved['diagnostic'], diagnostic)
+            self.assertEqual(saved['reason'], 'provider_unavailable')
+            self.assertEqual(saved['requests_today'], 1)
+            self.assertNotIn(secret, str(listed))
+            async with self.Session() as db:
+                row = await locked_usage(db, secret)
+                self.assertFalse(row.provider_disabled)
+                events = (await db.scalars(select(AuditLog).where(AuditLog.actor_id == self.admin.id))).all()
+                self.assertNotIn(secret, str([event.detail for event in events]))
+            result = await self.client.post(path, headers=self.headers)
+            self.assertTrue(result.json()['ok'])
+            wake.assert_called_once()
+            async with self.Session() as db:
+                state = await usage_snapshot(db, secret)
+                self.assertIsNone(state['diagnostic'])
+                self.assertEqual(state['requests_today'], 2)
+                self.assertEqual(state['reason'], 'ready')
+
+    async def test_background_failure_diagnostics_are_safe_at_both_db_boundaries(self):
+        from app.services.gemini_service import persist_failure
+        from app.services.gemini_usage import locked_usage, usage_snapshot, record_result
+        from google.genai.errors import ClientError
+        secret = 'AIzaBackgroundDiagnostic_' + self.prefix
+        with self.assertNoLogs('app.services.gemini_service', level='WARNING'):
+            await persist_failure(secret, ClientError(429, {'error': {'status': 'RESOURCE_EXHAUSTED', 'message': 'quota exceeded private ' + secret}}))
+        async with self.Session() as db:
+            state = await usage_snapshot(db, secret)
+            self.assertEqual(state['diagnostic']['reason'], 'quota_exceeded')
+            self.assertNotIn(secret, str(state))
+        await record_result(secret, 'network_error', diagnostic={'reason': 'tls_error', 'message': secret, 'provider_status': secret, 'stage': 'generate'})
+        async with self.Session() as db:
+            row = await locked_usage(db, secret)
+            self.assertEqual(row.last_diagnostic, {'reason': 'tls_error', 'stage': 'generate'})
+            # A legacy/corrupt persisted object must not leak through GET either.
+            row.last_diagnostic = {'reason': 'timeout', 'message': secret, 'provider_status': secret, 'stage': secret}
+            await db.commit()
+            state = await usage_snapshot(db, secret)
+            self.assertEqual(state['diagnostic'], {'reason': 'timeout'})
