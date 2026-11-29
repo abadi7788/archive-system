@@ -84,6 +84,8 @@ export default function FirstLoginPasswordModal({
               {t.newPasswordLabel}
               <PasswordInput
                 wrapperClassName="mt-1.5"
+                id="first-login-new-password"
+                name="first_login_new_password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
@@ -100,6 +102,8 @@ export default function FirstLoginPasswordModal({
               {t.confirmPasswordLabel}
               <PasswordInput
                 wrapperClassName="mt-1.5"
+                id="first-login-confirm-password"
+                name="first_login_confirm_password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"

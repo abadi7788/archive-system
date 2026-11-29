@@ -518,3 +518,63 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
             state = await usage_snapshot(db, secret)
             self.assertEqual(state['diagnostic'], {'reason': 'timeout'})
+
+    async def test_gemini_keys_never_become_login_passwords_or_overwrite_account_credentials(self):
+        from app.models.user import User
+        from app.models.system_api_key import SystemAPIKey
+        from app.core.security import decrypt_secret, verify_password
+        secret = 'AIzaSyntheticCredentialSeparation_' + self.prefix
+        async with self.Session() as db:
+            before = await db.get(User, self.admin.id)
+            original_hash = before.password_hash
+            original_username = before.username
+        with patch('app.api.admin.request_ocr_retry'), patch('app.api.users.request_ocr_retry'):
+            created = await self.client.post('/api/v1/admin/gemini-keys', headers=self.headers,
+                                             json={'label': 'Primary fixture', 'api_key': secret})
+            self.assertEqual(created.status_code, 201, created.text)
+            # Updating even the logged-in administrator's personal key must not
+            # change the account's name or password hash.
+            updated = await self.client.patch('/api/v1/users/' + str(self.admin.id), headers=self.headers,
+                                             json={'gemini_api_key': secret})
+            self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertNotIn(secret, updated.text)
+            async with self.Session() as db:
+                saved = await db.get(User, self.admin.id)
+                system = await db.get(SystemAPIKey, uuid.UUID(created.json()['id']))
+                self.assertEqual(saved.username, original_username)
+                self.assertEqual(saved.password_hash, original_hash)
+                self.assertTrue(verify_password(self.password, saved.password_hash))
+                self.assertFalse(verify_password(secret, saved.password_hash))
+                self.assertEqual(decrypt_secret(saved.gemini_key_encrypted), secret)
+                self.assertEqual(decrypt_secret(system.key_encrypted), secret)
+            for candidate, expected in [(secret, 401), (self.password, 200)]:
+                result = await self.client.post('/api/v1/auth/login', data={'username': original_username, 'password': candidate})
+                self.assertEqual(result.status_code, expected, result.text)
+                self.assertNotIn(secret, result.text)
+            # An employee form sends both secrets, explicitly under different keys.
+            employee_password = 'Employee-password42!'
+            employee = await self.client.post('/api/v1/users', headers=self.headers,
+                                              json={'username': 'separate_' + self.prefix, 'password': employee_password,
+                                                    'gemini_api_key': secret, 'must_change_password': False})
+            self.assertEqual(employee.status_code, 201, employee.text)
+            self.assertNotIn(secret, employee.text)
+            employee_id = uuid.UUID(employee.json()['id'])
+            async with self.Session() as db:
+                saved = await db.get(User, employee_id)
+                self.assertTrue(verify_password(employee_password, saved.password_hash))
+                self.assertFalse(verify_password(secret, saved.password_hash))
+                self.assertEqual(decrypt_secret(saved.gemini_key_encrypted), secret)
+            # Resetting an employee password does not reset its Gemini key either.
+            replacement = 'Replacement-password99!'
+            result = await self.client.patch('/api/v1/users/' + str(employee_id), headers=self.headers,
+                                             json={'password': replacement, 'must_change_password': False})
+            self.assertEqual(result.status_code, 200, result.text)
+            async with self.Session() as db:
+                saved = await db.get(User, employee_id)
+                self.assertTrue(verify_password(replacement, saved.password_hash))
+                self.assertEqual(decrypt_secret(saved.gemini_key_encrypted), secret)
+            await self.client.patch('/api/v1/users/' + str(employee_id), headers=self.headers, json={'gemini_api_key': ''})
+            async with self.Session() as db:
+                saved = await db.get(User, employee_id)
+                self.assertIsNone(saved.gemini_key_encrypted)
+                self.assertTrue(verify_password(replacement, saved.password_hash))

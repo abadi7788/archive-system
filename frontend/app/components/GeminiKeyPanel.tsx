@@ -1,6 +1,6 @@
 'use client';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import PasswordInput from './PasswordInput';
+import ApiKeyInput from './ApiKeyInput';
 import { AppIcon } from '../BrandMark';
 import { getTranslations } from '../lib/i18n';
 import { GEMINI_TEXT, indexingMessage } from '../lib/geminiI18n';
@@ -149,10 +149,10 @@ export default function GeminiKeyPanel({ token, locale }: { token: string; local
     {group('system', c.system)}
     <details open={!system.length} className="card p-5">
       <summary className="font-bold cursor-pointer">{c.addKey}</summary>
-      <form onSubmit={add} className="mt-4 grid md:grid-cols-2 gap-3 items-end">
-        <label className="text-sm font-semibold">{c.keyName}<input required maxLength={120} className="field mt-1" value={label} onChange={e => setLabel(e.target.value)} /></label>
-        <label className="text-sm font-semibold">Gemini API Key<PasswordInput required minLength={20} maxLength={256} value={key} onChange={e => setKey(e.target.value)} wrapperClassName="mt-1" autoComplete="off" dir="ltr" showLabel={t.showPassword} hideLabel={t.hidePassword} /></label>
-        <button disabled={!!busy} className="btn btn-primary md:col-span-2 md:justify-self-start">{busy === 'add' ? t.saving : c.addKey}</button>
+      <form id="gemini-system-key-form" name="gemini-system-key-form" autoComplete="off" data-form-type="other" onSubmit={add} className="mt-4 grid md:grid-cols-2 gap-3 items-end">
+        <label className="text-sm font-semibold">{c.keyName}<input id="gemini-system-key-label" name="gemini_key_label" autoComplete="off" data-lpignore="true" data-1p-ignore="true" required maxLength={120} className="field mt-1" value={label} onChange={e => setLabel(e.target.value)} /></label>
+        <label className="text-sm font-semibold">Gemini API Key<ApiKeyInput id="gemini-system-api-key" name="gemini_system_api_key" required minLength={20} maxLength={256} value={key} onChange={e => setKey(e.target.value)} wrapperClassName="mt-1" dir="ltr" showLabel={c.showKey} hideLabel={c.hideKey} /></label>
+        <button type="submit" disabled={!!busy} className="btn btn-primary md:col-span-2 md:justify-self-start">{busy === 'add' ? t.saving : c.addKey}</button>
       </form>
     </details>
     {group('user', c.personal)}

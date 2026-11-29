@@ -1,6 +1,7 @@
 import type { LocaleCode } from '../components/types';
 
 const en = {
+  showKey: 'Show Gemini key', hideKey: 'Hide Gemini key',
   region_unsupported: 'Gemini is not available in the server’s region; check provider availability',
   help: '.docx / .xlsx / .pptx / .txt text is extracted locally. Images and PDF need a working Gemini key. Test a key below; waiting documents resume automatically when it becomes available.',
   system: 'System keys', personal: 'Employee keys (for their own documents)', environment: 'Deployment backup keys',
@@ -19,6 +20,7 @@ type Copy = typeof en;
 export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
   en,
   ar: {
+    showKey: 'إظهار مفتاح Gemini', hideKey: 'إخفاء مفتاح Gemini',
     region_unsupported: 'Gemini غير متاح في موقع السيرفر؛ راجع البلدان المدعومة لدى المزوّد',
     help: 'يُستخرج نص .docx / .xlsx / .pptx / .txt محليًا. الصور وPDF تحتاج مفتاح Gemini يعمل. اختبر المفتاح أدناه؛ المستندات المعلّقة تُستأنف تلقائيًا عند توفره.',
     system: 'مفاتيح النظام', personal: 'مفاتيح الموظفين (لمستنداتهم فقط)', environment: 'مفاتيح النشر الاحتياطية',
@@ -32,6 +34,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'تعذر قراءة استجابة Gemini؛ ستُعاد المحاولة تلقائيًا', extraction_failed: 'تعذر استخراج النص؛ يلزم فحص الملف',
   },
   fr: {
+    showKey: 'Afficher la clé Gemini', hideKey: 'Masquer la clé Gemini',
     region_unsupported: 'Gemini n’est pas disponible dans la région du serveur ; vérifiez les régions prises en charge',
     help: 'Le texte .docx / .xlsx / .pptx / .txt est extrait localement. Les images et PDF nécessitent une clé Gemini fonctionnelle. Testez-la ci-dessous ; les documents en attente reprennent automatiquement.',
     system: 'Clés système', personal: 'Clés des employés (leurs documents uniquement)', environment: 'Clés de secours du déploiement',
@@ -45,6 +48,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Réponse Gemini illisible ; nouvel essai automatique', extraction_failed: 'Extraction impossible ; vérifiez le fichier',
   },
   es: {
+    showKey: 'Mostrar clave Gemini', hideKey: 'Ocultar clave Gemini',
     region_unsupported: 'Gemini no está disponible en la región del servidor; revise la disponibilidad',
     help: 'El texto de .docx / .xlsx / .pptx / .txt se extrae localmente. Las imágenes y PDF necesitan una clave Gemini válida. Pruébela abajo; los documentos pendientes se reanudan automáticamente.',
     system: 'Claves del sistema', personal: 'Claves de empleados (solo sus documentos)', environment: 'Claves de respaldo del despliegue',
@@ -58,6 +62,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Respuesta Gemini ilegible; reintento automático', extraction_failed: 'No se pudo extraer texto; revise el archivo',
   },
   tr: {
+    showKey: 'Gemini anahtarını göster', hideKey: 'Gemini anahtarını gizle',
     region_unsupported: 'Gemini sunucunun bölgesinde kullanılamıyor; desteklenen bölgeleri kontrol edin',
     help: '.docx / .xlsx / .pptx / .txt metni yerel olarak çıkarılır. Resimler ve PDF için çalışan bir Gemini anahtarı gerekir. Aşağıda test edin; bekleyen belgeler otomatik devam eder.',
     system: 'Sistem anahtarları', personal: 'Çalışan anahtarları (kendi belgeleri için)', environment: 'Dağıtım yedek anahtarları',
@@ -71,6 +76,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Gemini yanıtı okunamadı; otomatik yeniden deneme', extraction_failed: 'Metin çıkarılamadı; dosyayı kontrol edin',
   },
   de: {
+    showKey: 'Gemini-Schlüssel anzeigen', hideKey: 'Gemini-Schlüssel verbergen',
     region_unsupported: 'Gemini ist in der Serverregion nicht verfügbar; unterstützte Regionen prüfen',
     help: '.docx / .xlsx / .pptx / .txt-Text wird lokal extrahiert. Bilder und PDF benötigen einen funktionierenden Gemini-Schlüssel. Testen Sie ihn unten; wartende Dokumente werden automatisch fortgesetzt.',
     system: 'Systemschlüssel', personal: 'Mitarbeiterschlüssel (nur eigene Dokumente)', environment: 'Bereitstellungs-Ersatzschlüssel',
@@ -84,6 +90,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Gemini-Antwort nicht lesbar; automatischer Neuversuch', extraction_failed: 'Textextraktion fehlgeschlagen; Datei prüfen',
   },
   ru: {
+    showKey: 'Показать ключ Gemini', hideKey: 'Скрыть ключ Gemini',
     region_unsupported: 'Gemini недоступен в регионе сервера; проверьте поддерживаемые страны',
     help: 'Текст .docx / .xlsx / .pptx / .txt извлекается локально. Для изображений и PDF нужен рабочий ключ Gemini. Проверьте его ниже; ожидающие документы продолжат обработку автоматически.',
     system: 'Системные ключи', personal: 'Ключи сотрудников (только свои документы)', environment: 'Резервные ключи развёртывания',
@@ -97,6 +104,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Ответ Gemini не читается; автоматический повтор', extraction_failed: 'Текст не извлечён; проверьте файл',
   },
   zh: {
+    showKey: '显示 Gemini 密钥', hideKey: '隐藏 Gemini 密钥',
     region_unsupported: 'Gemini 不支持服务器所在地区，请查看服务可用范围',
     help: '.docx / .xlsx / .pptx / .txt 文本在本地提取。图片和 PDF 需要可用的 Gemini 密钥。请在下方测试；密钥可用后会自动继续处理等待中的文档。',
     system: '系统密钥', personal: '员工密钥（仅用于本人文档）', environment: '部署备用密钥',
@@ -110,6 +118,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: '无法读取 Gemini 响应，将自动重试', extraction_failed: '文本提取失败，请检查文件',
   },
   ja: {
+    showKey: 'Gemini キーを表示', hideKey: 'Gemini キーを隠す',
     region_unsupported: 'サーバーの地域では Gemini を利用できません。提供地域を確認してください',
     help: '.docx / .xlsx / .pptx / .txt のテキストはローカルで抽出します。画像と PDF には有効な Gemini キーが必要です。以下で接続をテストすると、待機中の文書はキーが利用可能になり次第自動で再開されます。',
     system: 'システムキー', personal: '従業員キー（本人の文書のみ）', environment: 'デプロイ環境の予備キー',
@@ -123,6 +132,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Gemini の応答を読めません。自動再試行します', extraction_failed: 'テキスト抽出に失敗しました。ファイルを確認してください',
   },
   hi: {
+    showKey: 'Gemini कुंजी दिखाएँ', hideKey: 'Gemini कुंजी छिपाएँ',
     region_unsupported: 'सर्वर के क्षेत्र में Gemini उपलब्ध नहीं; समर्थित क्षेत्र जाँचें',
     help: '.docx / .xlsx / .pptx / .txt का पाठ स्थानीय रूप से निकाला जाता है। चित्रों और PDF के लिए काम करने वाली Gemini कुंजी चाहिए। नीचे जाँचें; कुंजी उपलब्ध होने पर लंबित दस्तावेज़ अपने आप जारी होंगे।',
     system: 'सिस्टम कुंजियाँ', personal: 'कर्मचारी कुंजियाँ (केवल अपने दस्तावेज़)', environment: 'परिनियोजन बैकअप कुंजियाँ',
@@ -136,6 +146,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     invalid_response: 'Gemini का उत्तर पढ़ा नहीं गया; फिर प्रयास होगा', extraction_failed: 'पाठ नहीं निकला; फ़ाइल जाँचें',
   },
   ur: {
+    showKey: 'Gemini کی دکھائیں', hideKey: 'Gemini کی چھپائیں',
     region_unsupported: 'سرور کے علاقے میں Gemini دستیاب نہیں؛ معاون علاقوں کی فہرست دیکھیں',
     help: '.docx / .xlsx / .pptx / .txt کا متن مقامی طور پر نکالا جاتا ہے۔ تصاویر اور PDF کے لیے کام کرنے والی Gemini کی چاہیے۔ نیچے جانچیں؛ کی دستیاب ہونے پر منتظر دستاویزات خودکار طور پر جاری ہوں گی۔',
     system: 'سسٹم کیز', personal: 'ملازمین کی کیز (صرف اپنی دستاویزات)', environment: 'ڈیپلائمنٹ بیک اپ کیز',

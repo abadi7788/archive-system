@@ -266,6 +266,9 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
     }
     setToken('');
     setUser(null);
+    setLoginUsername('');
+    setLoginPassword('');
+    setLoginError('');
     setArchiveScope('all');
     setFolders([]);
     setDocs([]);
@@ -1429,7 +1432,7 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
               </h1>
             </div>
 
-            <form onSubmit={handleLogin} className="login-form space-y-5">
+            <form id="archive-login-form" name="archive-login-form" autoComplete="on" onSubmit={handleLogin} className="login-form space-y-5">
               <div>
                 <label
                   htmlFor="login-username"
@@ -1441,6 +1444,7 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
                 <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400"><AppIcon name="user" size={16} /></span>
                 <input
                   id="login-username"
+                  name="username"
                   type="text"
                   autoComplete="username"
                   required
@@ -1461,6 +1465,7 @@ export default function HomeClient({ initialLocale }: { initialLocale?: LocaleCo
                 </label>
                 <PasswordInput
                   id="login-password"
+                  name="password"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder={t.passwordPlaceholder}
