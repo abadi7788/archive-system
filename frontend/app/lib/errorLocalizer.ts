@@ -1,3 +1,5 @@
+import { AI_TEXT } from './aiPolicyI18n';
+import { GEMINI_TEXT } from './geminiI18n';
 import { cleanNotice } from './workflowI18n';
 import type { LocaleCode } from '../components/types';
 import type { TranslationKeys } from './i18n';
@@ -151,13 +153,20 @@ const LATIN_CHAR_RE = /[A-Za-z]/;
  * and Arabic server strings never leak into English.
  */
 export function localizeApiError(
-  rawDetail: string | null | undefined,
+  rawDetail: unknown,
   status: number | undefined,
   locale: LocaleCode,
   t?: TranslationKeys
 ): string {
   const cat = getCatalog(locale);
-  const raw = (rawDetail || '').trim();
+  if (rawDetail && typeof rawDetail === 'object' && 'code' in rawDetail) {
+    const code = String(rawDetail.code);
+    if (['ai_analysis_busy', 'ai_user_limit', 'ai_system_limit', 'ai_system_denied', 'ai_disabled', 'ai_context_not_found', 'provider_daily_limit', 'rate_limited'].includes(code))
+      return AI_TEXT[locale][code as keyof typeof AI_TEXT.en];
+    if (['missing_key', 'keys_unavailable', 'daily_limit', 'invalid_key', 'unreadable_key', 'network_error', 'model_unavailable', 'provider_unavailable', 'invalid_response', 'region_unsupported'].includes(code))
+      return GEMINI_TEXT[locale][code as keyof typeof GEMINI_TEXT.en];
+  }
+  const raw = typeof rawDetail === 'string' ? rawDetail.trim() : '';
   const lower = raw.toLowerCase();
 
   const relationshipErrors: Record<string, string> = {

@@ -1,3 +1,5 @@
+import { AI_TEXT } from '../app/lib/aiPolicyI18n';
+import { localizeApiError } from '../app/lib/errorLocalizer';
 import { getTranslations, LANGUAGES } from '../app/lib/i18n';
 import { GEMINI_TEXT, indexingMessage } from '../app/lib/geminiI18n';
 import { DIAGNOSTIC_TEXT, diagnosticReason, type GeminiDiagnostic } from '../app/lib/geminiDiagnosticsI18n';
@@ -800,7 +802,7 @@ for (const { code } of LANGUAGES) {
     await page.getByRole('button', { name: t.adminGemini, exact: true }).click();
     await expect(page.getByRole('heading', { name: t.geminiKeysTitle, exact: true })).toBeVisible();
     await expect(page.getByText(t.geminiKeysDescription, { exact: true })).toBeVisible();
-    await expect(page.getByText(/00:00 UTC|العداد يحسب محاولات|Counts attempts from/)).toHaveCount(0);
+    await expect(page.getByText(AI_TEXT[code].reset, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: code === 'ar' ? 'ملفات الفريق' : 'Team files', exact: true }).click();
     await expect(page.getByText(t.teamWorkspaceIntro, { exact: true })).toBeVisible();
     await expect(page.getByText(/دون مشاركة بين الزملاء|No access to their other relationships/)).toHaveCount(0);
@@ -1126,4 +1128,98 @@ test('local OCR notices and optional analysis disclosure cover every locale', as
     expect(indexingMessage('ocr_limits', locale as keyof typeof GEMINI_TEXT)).toBe(copy.ocr_limits);
     expect(indexingMessage('ocr_no_text', locale as keyof typeof GEMINI_TEXT)).toBe(copy.ocr_no_text);
   }
+});
+
+for (const code of ['ar', 'en'] as const) {
+  test(`AI allowances edit separately from credentials and fit mobile (${code})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await mockApi(page);
+    const t = getTranslations(code), c = AI_TEXT[code], account = { ...user, preferred_language: code };
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ json: account }));
+    await page.addInitScript(account => {
+      localStorage.setItem('archive-pref-lang', account.preferred_language);
+      localStorage.setItem('archive-pref-lang-chosen', '1');
+      sessionStorage.setItem('archive-system-session', JSON.stringify({ token: 'test-token', user: account }));
+    }, account);
+    const state = { system: { daily_limit: 200, requests_today: 8, remaining: 192 }, users: [
+      { id: 'employee-policy', username: 'employee.policy', full_name: 'Policy employee', enabled: true, allow_system: false, daily_limit: 20, requests_today: 2, remaining: 18, has_personal_key: false },
+    ] };
+    const patches: any[] = [];
+    await page.route('**/api/v1/admin/ai-policy**', route => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON(); patches.push(body);
+        Object.assign(route.request().url().endsWith('employee-policy') ? state.users[0] : state.system, body);
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ json: state });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: t.navSettings, exact: true }).click();
+    await page.getByRole('button', { name: t.tabAdmin, exact: true }).click();
+    await page.getByRole('button', { name: t.adminGemini, exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const panel = page.getByRole('region', { name: c.title, exact: true });
+    await expect(panel.getByText(c.hint, { exact: true })).toBeVisible();
+    const employee = panel.getByRole('form', { name: 'employee.policy', exact: true });
+    await employee.getByLabel(c.userLimit, { exact: true }).fill('3');
+    await employee.getByLabel(c.allowSystem, { exact: true }).check();
+    await employee.getByRole('button', { name: t.saveChanges, exact: true }).click();
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toEqual({ daily_limit: 3, enabled: true, allow_system: true });
+    await expect(panel.getByRole('status')).toBeVisible();
+    await panel.getByLabel(c.installation, { exact: true }).fill('0');
+    await panel.locator('form').first().getByRole('button', { name: t.saveChanges, exact: true }).click();
+    await expect.poll(() => patches.length).toBe(2);
+    expect(patches[1]).toEqual({ daily_limit: 0 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test('AI allowance errors and disclosures are localized in all eleven languages', async () => {
+  const keys = Object.keys(AI_TEXT.en);
+  expect(Object.keys(AI_TEXT)).toHaveLength(11);
+  for (const { code } of LANGUAGES) {
+    expect(Object.keys(AI_TEXT[code])).toEqual(keys);
+    for (const value of Object.values(AI_TEXT[code])) expect(value.trim().length).toBeGreaterThan(5);
+    for (const reason of ['ai_user_limit', 'ai_system_limit', 'ai_system_denied', 'ai_disabled', 'ai_context_not_found', 'ai_analysis_busy', 'provider_daily_limit', 'rate_limited'] as const)
+      expect(localizeApiError({ code: reason, raw_secret: 'Never echo this' }, 429, code)).toBe(AI_TEXT[code][reason]);
+    expect(localizeApiError({ code: 'unknown', raw_secret: 'Never echo this' }, 500, code)).not.toContain('Never echo this');
+  }
+});
+
+test('chat uses excerpt mode by default and full text requires explicit choice; cached analysis can be forced', async ({ page }) => {
+  await mockApi(page); await loginFixture(page);
+  await page.route('**/api/v1/documents/doc-0', route => route.fulfill({ json: documents[0] }));
+  await page.route('**/api/v1/ai/usage', route => route.fulfill({ json: { requests_today: 2, daily_limit: 20, enabled: true, system: { remaining: 198 } } }));
+  const chatBodies: any[] = [], analysisBodies: any[] = [];
+  await page.route('**/api/v1/documents/doc-0/chat', route => {
+    chatBodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { answer: 'رد مختصر مستند إلى النص' } });
+  });
+  await page.route('**/api/v1/documents/doc-0/analyze', route => {
+    analysisBodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { summary: 'تحليل محفوظ', keywords: [], cached: analysisBodies.length === 1 } });
+  });
+  await page.goto('/');
+  await page.locator('tbody tr').first().dblclick();
+  const dialog = page.getByRole('dialog'), t = getTranslations('ar'), c = AI_TEXT.ar;
+  await dialog.getByRole('button', { name: t.askDocument, exact: true }).click();
+  await expect(dialog.getByText(c.chatHint, { exact: true })).toBeVisible();
+  const question = dialog.getByPlaceholder(t.askPlaceholder);
+  await question.fill('ما المبلغ؟'); await dialog.getByRole('button', { name: t.send, exact: true }).click();
+  await expect.poll(() => chatBodies.length).toBe(1);
+  expect(chatBodies[0].full_document).toBe(false);
+  await expect(question).toHaveValue('');
+  await dialog.getByLabel(c.fullText, { exact: true }).check();
+  await question.fill('ما التاريخ؟'); await dialog.getByRole('button', { name: t.send, exact: true }).click();
+  await expect.poll(() => chatBodies.length).toBe(2);
+  expect(chatBodies[1].full_document).toBe(true);
+  await dialog.getByRole('button', { name: t.extractedText, exact: true }).click();
+  await dialog.getByRole('button', { name: 'تحليل باستخدام Gemini', exact: true }).click();
+  await expect(dialog.getByText(c.cached, { exact: true })).toBeVisible();
+  expect(analysisBodies[0]).toEqual({ force: false });
+  await dialog.getByRole('button', { name: c.reanalyze, exact: true }).click();
+  await expect.poll(() => analysisBodies.length).toBe(2);
+  expect(analysisBodies[1]).toEqual({ force: true });
+  await expect(dialog.getByText(c.cached, { exact: true })).toHaveCount(0);
 });

@@ -4,6 +4,8 @@ import { AppIcon } from './BrandMark';
 import PasswordInput from './components/PasswordInput';
 import type { LocaleCode } from './components/types';
 import { localizeApiError } from './lib/errorLocalizer';
+import AIUsageNotice from './components/AIUsageNotice';
+import { AI_TEXT } from './lib/aiPolicyI18n';
 import { LOCAL_OCR_TEXT } from './lib/localOcrI18n';
 import { getDirection, getTranslations } from './lib/i18n';
 
@@ -51,6 +53,9 @@ export default function DocumentModal({
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<'preview' | 'text' | 'chat' | 'share'>('preview');
   const [question, setQuestion] = useState('');
+  const [fullDocument, setFullDocument] = useState(false);
+  const [usageRevision, setUsageRevision] = useState(0);
+  const [analysisCached, setAnalysisCached] = useState(false);
   const [history, setHistory] = useState<{ q: string; a: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
@@ -160,7 +165,7 @@ export default function DocumentModal({
       const r = await fetch(`/api/v1/documents/${doc.id}/chat`, {
         method: 'POST',
         headers: auth,
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, full_document: fullDocument }),
         cache: 'no-store',
       });
       const d = await r.json().catch(() => ({}));
@@ -172,20 +177,21 @@ export default function DocumentModal({
     } catch (e: any) {
       setNotice(e?.message || t.errorGeneric);
     } finally {
-      setBusy(false);
+      setBusy(false); setUsageRevision(value => value + 1);
     }
   }
 
-  async function analyze() {
+  async function analyze(force = false) {
     setAnalysisBusy(true); setNotice('');
     try {
-      const response = await fetch(`/api/v1/documents/${doc.id}/analyze`, { method: 'POST', headers: auth, cache: 'no-store' });
+      const response = await fetch(`/api/v1/documents/${doc.id}/analyze`, { method: 'POST', headers: auth, body: JSON.stringify({ force }), cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(localizeApiError(data.detail, response.status, language, t));
       setAnalysis(data);
+      setAnalysisCached(Boolean(data.cached));
       onAnalyzed?.();
     } catch (error: any) { setNotice(error.message || t.errorGeneric); }
-    finally { setAnalysisBusy(false); }
+    finally { setAnalysisBusy(false); setUsageRevision(value => value + 1); }
   }
 
   async function createShare(e: FormEvent) {
@@ -329,6 +335,7 @@ export default function DocumentModal({
           </div>
         )}
 
+        {(tab === 'chat' || tab === 'text') && <AIUsageNotice token={token} locale={language} revision={usageRevision} />}
         {/* Instant Preview Tab */}
         {tab === 'preview' && (
           <div className="flex-1 min-h-0 preview-grid p-3 sm:p-5 flex items-center justify-center overflow-auto">
@@ -355,7 +362,9 @@ export default function DocumentModal({
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#F8FAFC] dark:bg-[#0A1626]">
             {canAnalyze && doc.extracted_text?.trim() && <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
               <button type="button" disabled={analysisBusy} className="btn btn-muted text-xs" onClick={() => void analyze()}><AppIcon name="sparkles" size={14} />{analysisBusy ? '…' : LOCAL_OCR_TEXT[language].analyze}</button>
+              {(analysis || doc.summary) && <button type="button" disabled={analysisBusy} className="btn btn-muted text-xs" onClick={() => void analyze(true)}>{AI_TEXT[language].reanalyze}</button>}
               <p className="text-xs text-slate-600 dark:text-slate-300 flex-1 min-w-48">{LOCAL_OCR_TEXT[language].analysisHint}</p>
+              {analysisCached && <p role="status" className="text-xs w-full">{AI_TEXT[language].cached}</p>}
             </div>}
             <div className="px-5 sm:px-6 py-4 bg-white dark:bg-[#0F2137] border-b border-slate-200/85 dark:border-slate-800 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-2">
@@ -464,6 +473,10 @@ export default function DocumentModal({
               </div>
             </div>
             <div className="bg-white dark:bg-[#0F2137] border-t border-slate-200/85 dark:border-slate-800 p-4">
+              <div className="max-w-3xl mx-auto text-xs space-y-2 mb-3">
+                <p>{AI_TEXT[language].chatHint}</p>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={fullDocument} onChange={event => setFullDocument(event.target.checked)} />{AI_TEXT[language].fullText}</label>
+              </div>
               <form onSubmit={ask} className="max-w-3xl mx-auto flex gap-2.5">
                 <input
                   className="field flex-1"
