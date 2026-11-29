@@ -28,7 +28,7 @@ jobs:
             echo 'Native local OCR container smoke passed.' >> "$GITHUB_STEP_SUMMARY"
           else
             # Surface the bounded synthetic-build failure in the Checks API too.
-            detail=$(tail -60 "$RUNNER_TEMP/ocr-build.log")
+            detail=$(tail -25 "$RUNNER_TEMP/ocr-build.log" | tail -c 3500)
             detail=${detail//'%'/'%25'}
             detail=${detail//$'\r'/'%0D'}
             detail=${detail//$'\n'/'%0A'}
