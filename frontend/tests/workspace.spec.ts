@@ -846,7 +846,10 @@ for (const { code } of LANGUAGES) {
     await page.addInitScript(account => {
       localStorage.setItem('archive-pref-lang', account.preferred_language);
       localStorage.setItem('archive-pref-lang-chosen', '1');
-      sessionStorage.setItem('archive-system-session', JSON.stringify({ token: 'test-token', user: account }));
+      if (!sessionStorage.getItem('gemini-fixture-seeded')) {
+        sessionStorage.setItem('gemini-fixture-seeded', '1');
+        sessionStorage.setItem('archive-system-session', JSON.stringify({ token: 'test-token', user: account }));
+      }
     }, account);
     let rows = [
       { id: 'key-a', label: 'Primary key', kind: 'system', masked_key: '••••AAAA', is_active: true, status: 'active', reason: 'unchecked', resolved_model: '', requests_today: 0, daily_limit: 1500, remaining_estimate: 1500 },
@@ -855,6 +858,7 @@ for (const { code } of LANGUAGES) {
       { id: 'env', label: 'Deployment key', kind: 'environment', masked_key: '••••DDDD', is_active: true, status: 'limited', reason: 'model_unavailable', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
     ];
     const mutations: any[] = [];
+    const keyCreates: any[] = [];
     await page.route(/\/api\/v1\/admin\/gemini-/, async route => {
       const path = new URL(route.request().url()).pathname, method = route.request().method();
       if (path.endsWith('/gemini-status')) return route.fulfill({ json: { model: 'gemini-test-model', queued: 3, processing: 1, failed: 0, reasons: { missing_key: 3 } } });
@@ -865,6 +869,10 @@ for (const { code } of LANGUAGES) {
         if ('diagnostic' in row) row.diagnostic = ok ? null : { reason: 'api_disabled', http_status: 403, provider_status: 'PERMISSION_DENIED', stage: 'generate' };
         if ('resolved_model' in row) row.resolved_model = ok ? 'gemini-2.0-flash' : '';
         return route.fulfill({ json: { ok, code: row.reason, model: 'gemini-test-model' } });
+      }
+      if (method === 'POST') {
+        keyCreates.push(route.request().postDataJSON());
+        return route.fulfill({ json: { id: 'created-key' } });
       }
       if (method === 'PATCH') {
         const payload = route.request().postDataJSON(); mutations.push(payload);
@@ -913,7 +921,36 @@ for (const { code } of LANGUAGES) {
       await expect(page.locator('html')).toHaveClass(/dark/);
       await expect.poll(() => page.getByRole('article', { name: 'Backup key', exact: true }).evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(15, 33, 55)');
       await page.screenshot({ path: '../.cache/screenshots/gemini-keys-mobile-dark.png', fullPage: true });
+      await page.setViewportSize({ width: 1440, height: 1000 });
     }
+    const token = 'Synthetic-Gemini-token-not-a-login-password';
+    await page.locator('summary').filter({ hasText: c.addKey }).click();
+    const keyInput = page.locator('#gemini-system-api-key');
+    await expect(keyInput).toHaveAttribute('name', 'gemini_system_api_key');
+    await expect(keyInput).toHaveAttribute('autocomplete', 'new-password');
+    await expect(keyInput).toHaveAttribute('data-lpignore', 'true');
+    await expect(keyInput).toHaveAttribute('data-1p-ignore', 'true');
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await keyInput.fill(token);
+    await page.getByRole('button', { name: c.showKey, exact: true }).click();
+    await expect(keyInput).toHaveAttribute('type', 'text');
+    await page.locator('#gemini-system-key-label').fill('Fixture key');
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await page.getByRole('button', { name: c.showKey, exact: true }).click();
+    await page.locator('#gemini-system-key-form button[type=submit]').click();
+    await expect(keyInput).toHaveValue('');
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    expect(keyCreates).toEqual([{ label: 'Fixture key', api_key: token, daily_limit: 1500 }]);
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
+    await page.getByRole('button', { name: t.logout, exact: true }).click();
+    await expect(page.locator('#login-username')).toHaveValue('');
+    await expect(page.locator('#login-password')).toHaveValue('');
+    await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
+    await expect(page.locator('#login-password')).toHaveAttribute('autocomplete', 'current-password');
+    await expect(page.locator('#login-password')).toHaveAttribute('name', 'password');
+    await page.reload();
+    await expect(page.locator('#login-username')).toHaveValue('');
+    await expect(page.locator('#login-password')).toHaveValue('');
   });
 }
 
@@ -965,4 +1002,70 @@ test('Gemini diagnostic details distinguish transport errors, omit raw fields an
   await card.getByRole('button', { name: t.testConnection, exact: true }).click();
   await expect(card.getByRole('status')).toHaveText(GEMINI_TEXT.ar.ready);
   await expect(card.getByLabel(d.title, { exact: true })).toHaveCount(0);
+});
+
+test('employee passwords and Gemini keys use independent fields and request payloads', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await mockApi(page); await loginFixture(page);
+  const t = getTranslations('ar'), c = GEMINI_TEXT.ar;
+  const employee = { ...user, id: 'employee-fixture', username: 'employee.fixture', role: 'archiver', full_name: 'Employee fixture', has_gemini_key: true };
+  const creates: any[] = [], patches: any[] = [], logins: string[] = [];
+  await page.route('**/api/v1/users', route => {
+    if (route.request().method() === 'POST') {
+      creates.push(route.request().postDataJSON());
+      return route.fulfill({ json: employee });
+    }
+    return route.fulfill({ json: [employee] });
+  });
+  await page.route('**/api/v1/users/employee-fixture', route => {
+    patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: employee });
+  });
+  await page.route('**/api/v1/auth/login', route => {
+    logins.push(route.request().postData()!);
+    return route.fulfill({ status: 401, json: { detail: 'Invalid credentials fixture' } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: t.navSettings, exact: true }).click();
+  await page.getByRole('button', { name: t.tabAdmin, exact: true }).click();
+  const key = 'Synthetic-Gemini-token-for-employee-only';
+  const password = 'Employee-password42!';
+  await page.locator('#create-employee-username').fill('employee.fixture');
+  await page.locator('#create-employee-password').fill(password);
+  await page.locator('#gemini-create-employee-key').fill(key);
+  await expect(page.locator('#create-employee-password')).toHaveValue(password);
+  await expect(page.locator('#gemini-create-employee-key')).toHaveAttribute('name', 'gemini_create_employee_key');
+  await expect(page.locator('#gemini-create-employee-key')).toHaveAttribute('autocomplete', 'new-password');
+  await page.locator('#create-employee-form').getByRole('button', { name: c.showKey, exact: true }).click();
+  await expect(page.locator('#create-employee-password')).toHaveAttribute('type', 'password');
+  await expect(page.locator('#gemini-create-employee-key')).toHaveAttribute('type', 'text');
+  await page.locator('#create-employee-form button[type=submit]').click();
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0]).toMatchObject({ username: 'employee.fixture', password, gemini_api_key: key });
+  await expect(page.locator('#create-employee-password')).toHaveValue('');
+  await expect(page.locator('#gemini-create-employee-key')).toHaveValue('');
+  await expect(page.locator('#gemini-create-employee-key')).toHaveAttribute('type', 'password');
+  await page.getByRole('row').filter({ hasText: '@employee.fixture' }).getByRole('button', { name: t.edit, exact: true }).click();
+  await expect(page.locator('#edit-employee-password')).toHaveValue('');
+  await expect(page.locator('#gemini-edit-employee-key')).toHaveValue('');
+  await page.locator('#gemini-edit-employee-key').fill(key + '-replacement');
+  await page.locator('#edit-employee-form button[type=submit]').click();
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0].gemini_api_key).toBe(key + '-replacement');
+  expect(patches[0]).not.toHaveProperty('password');
+  expect(logins).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(key);
+  await page.getByRole('button', { name: t.logout, exact: true }).click();
+  await expect(page.locator('#login-password')).toHaveValue('');
+  await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
+  await page.locator('#login-username').fill('actual.account');
+  await page.locator('#login-password').fill('Actual-login-password42!');
+  await page.getByRole('button', { name: t.showPassword, exact: true }).click();
+  await expect(page.locator('#login-password')).toHaveAttribute('type', 'text');
+  await page.locator('#login-username').click();
+  await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: t.signInButton, exact: true }).click();
+  await expect.poll(() => logins.length).toBe(1);
+  expect(Object.fromEntries(new URLSearchParams(logins[0]))).toEqual({ username: 'actual.account', password: 'Actual-login-password42!' });
+  expect(logins[0]).not.toContain(key);
 });

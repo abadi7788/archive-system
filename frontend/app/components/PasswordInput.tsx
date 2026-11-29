@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 export function validateFlexiblePassword(password: string, errorMessage?: string): string | null {
   if (!password || password.length < 6) {
@@ -48,9 +48,14 @@ export default function PasswordInput({
   ...props
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
+  // Revealing one credential must not reveal a later value in a reused field.
+  useEffect(() => { setVisible(false); }, [props.id, props.name]);
+  useEffect(() => { if (!props.value) setVisible(false); }, [props.value]);
 
   return (
-    <div className={`relative flex items-center ${wrapperClassName}`}>
+    <div className={`relative flex items-center ${wrapperClassName}`} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setVisible(false);
+    }}>
       {startIcon && (
         <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500">
           {startIcon}
@@ -64,6 +69,7 @@ export default function PasswordInput({
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
+        aria-pressed={visible}
         aria-label={visible ? hideLabel : showLabel}
         title={visible ? hideLabel : showLabel}
         className="absolute end-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-[#0E7490] dark:text-slate-500 dark:hover:text-[#22D3EE] hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"

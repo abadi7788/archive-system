@@ -1,6 +1,8 @@
 'use client';
 import RelationshipsPanel from './RelationshipsPanel';
 import GeminiKeyPanel from './GeminiKeyPanel';
+import ApiKeyInput from './ApiKeyInput';
+import { GEMINI_TEXT } from '../lib/geminiI18n';
 import AuditPanel from './AuditPanel';
 import React, { FormEvent, useMemo, useState } from 'react';
 import { AppIcon } from '../BrandMark';
@@ -456,7 +458,7 @@ export default function SettingsView({
           </div>
 
           {/* Change Password Form */}
-          <form onSubmit={handleAccountPassword} className="card p-5 sm:p-6 lg:col-span-7 space-y-4 h-fit">
+          <form id="account-password-form" name="account-password-form" onSubmit={handleAccountPassword} className="card p-5 sm:p-6 lg:col-span-7 space-y-4 h-fit">
             <div className="flex items-start gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
               <span className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-[#132942] text-[#0E7490] dark:text-[#22D3EE] ring-1 ring-[#0891B2]/20 grid place-items-center shrink-0">
                 <AppIcon name="lock" size={17} />
@@ -471,6 +473,8 @@ export default function SettingsView({
               {t.currentPasswordLabel}
               <PasswordInput
                 wrapperClassName="mt-1.5"
+                id="account-current-password"
+                name="account_current_password"
                 value={curPw}
                 onChange={(e) => setCurPw(e.target.value)}
                 autoComplete="current-password"
@@ -485,6 +489,8 @@ export default function SettingsView({
                 {t.newPasswordLabel}
                 <PasswordInput
                   wrapperClassName="mt-1.5"
+                  id="account-new-password"
+                  name="account_new_password"
                   value={newPw}
                   onChange={(e) => setNewPw(e.target.value)}
                   autoComplete="new-password"
@@ -499,6 +505,8 @@ export default function SettingsView({
                 {t.confirmPasswordLabel}
                 <PasswordInput
                   wrapperClassName="mt-1.5"
+                  id="account-confirm-password"
+                  name="account_confirm_password"
                   value={confirmPw}
                   onChange={(e) => setConfirmPw(e.target.value)}
                   autoComplete="new-password"
@@ -570,7 +578,7 @@ export default function SettingsView({
           {/* 1. EMPLOYEES MANAGEMENT */}
           {adminSub === 'users' && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-              <form onSubmit={handleCreateUser} className="card p-5 xl:col-span-5 space-y-3.5 h-fit">
+              <form id="create-employee-form" name="create-employee-form" autoComplete="off" onSubmit={handleCreateUser} className="card p-5 xl:col-span-5 space-y-3.5 h-fit">
                 <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
                   <h3 className="text-sm font-bold text-[#0F2137] dark:text-white">{t.createUserTitle}</h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{t.tempPasswordHint}</p>
@@ -604,6 +612,9 @@ export default function SettingsView({
                     <input
                       className="field mt-1"
                       dir="ltr"
+                      id="create-employee-username"
+                      name="employee_username"
+                      autoComplete="off"
                       placeholder="ahmed.ali"
                       pattern="[A-Za-z0-9_.-]+"
                       minLength={3}
@@ -631,6 +642,8 @@ export default function SettingsView({
                       wrapperClassName="mt-1"
                       placeholder="ab1234"
                       minLength={6}
+                      id="create-employee-password"
+                      name="employee_new_password"
                       value={uPass}
                       onChange={(e) => setUPass(e.target.value)}
                       autoComplete="new-password"
@@ -659,7 +672,7 @@ export default function SettingsView({
                 </div>
 
                 <label className="block text-xs font-semibold">{locale === 'ar' ? 'مفتاح Gemini خاص بالموظف (اختياري)' : 'Personal Gemini key (optional)'}
-                  <PasswordInput wrapperClassName="mt-1" value={uGeminiKey} onChange={(e) => setUGeminiKey(e.target.value)} autoComplete="off" dir="ltr" showLabel={t.showPassword} hideLabel={t.hidePassword} />
+                  <ApiKeyInput id="gemini-create-employee-key" name="gemini_create_employee_key" wrapperClassName="mt-1" value={uGeminiKey} onChange={(e) => setUGeminiKey(e.target.value)} dir="ltr" showLabel={GEMINI_TEXT[locale].showKey} hideLabel={GEMINI_TEXT[locale].hideKey} />
                 </label>
                 {/* Admin-controlled Print Permission Toggle */}
                 <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-[#132942]/50 px-3.5 py-2.5 cursor-pointer">
@@ -907,6 +920,9 @@ export default function SettingsView({
                     className="max-w-md space-y-3"
                   >
                     <PasswordInput
+                      id="storage-master-password"
+                      name="storage_master_password"
+                      autoComplete="off"
                       value={masterPass}
                       onChange={(e) => setMasterPass(e.target.value)}
                       placeholder={t.masterPasswordLabel}
@@ -1277,7 +1293,7 @@ export default function SettingsView({
             if (e.target === e.currentTarget && !editBusy) setEditingUser(null);
           }}
         >
-          <form onSubmit={handleSaveEditUser} className="card-elevated max-w-md w-full p-6 space-y-3.5">
+          <form id="edit-employee-form" name="edit-employee-form" autoComplete="off" onSubmit={handleSaveEditUser} className="card-elevated max-w-md w-full p-6 space-y-3.5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-sm font-bold text-[#0F2137] dark:text-white">{t.editUserTitle}</h3>
               <button
@@ -1377,6 +1393,9 @@ export default function SettingsView({
               {t.resetPasswordOptional}
               <PasswordInput
                 wrapperClassName="mt-1"
+                key={editingUser.id}
+                id="edit-employee-password"
+                name="employee_reset_password"
                 value={editPass}
                 onChange={(e) => setEditPass(e.target.value)}
                 showLabel={t.showPassword}
@@ -1386,7 +1405,7 @@ export default function SettingsView({
             </label>
 
             <label className="block text-xs font-semibold">{locale === 'ar' ? 'استبدال مفتاح Gemini الخاص (اتركه فارغاً للإبقاء عليه)' : 'Replace personal Gemini key (leave blank to keep)'}
-              <PasswordInput wrapperClassName="mt-1" value={editGeminiKey} disabled={clearPersonalKey} onChange={(e) => setEditGeminiKey(e.target.value)} autoComplete="off" dir="ltr" showLabel={t.showPassword} hideLabel={t.hidePassword} />
+              <ApiKeyInput key={editingUser.id} id="gemini-edit-employee-key" name="gemini_edit_employee_key" wrapperClassName="mt-1" value={editGeminiKey} disabled={clearPersonalKey} onChange={(e) => setEditGeminiKey(e.target.value)} dir="ltr" showLabel={GEMINI_TEXT[locale].showKey} hideLabel={GEMINI_TEXT[locale].hideKey} />
             </label>
             <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={clearPersonalKey} onChange={(e) => setClearPersonalKey(e.target.checked)} />{locale === 'ar' ? 'حذف المفتاح الخاص والاعتماد على مفاتيح النظام' : 'Remove personal key and use system keys'}</label>
             <div className="pt-2 flex justify-end gap-2">
