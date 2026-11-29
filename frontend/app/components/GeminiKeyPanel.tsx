@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import AIPolicyPanel from './AIPolicyPanel';
 import ApiKeyInput from './ApiKeyInput';
 import { AppIcon } from '../BrandMark';
 import { getTranslations } from '../lib/i18n';
@@ -145,6 +146,7 @@ export default function GeminiKeyPanel({ token, locale }: { token: string; local
       {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
       {notice && <p role="status" className="text-sm text-brand-700 dark:text-brand-300">{notice}</p>}
     </div>
+    <AIPolicyPanel token={token} locale={locale} />
     {loaded && !rows.length && <p className="text-sm">{c.empty}</p>}
     {group('system', c.system)}
     <details open={!system.length} className="card p-5">

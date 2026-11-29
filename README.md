@@ -91,3 +91,21 @@ job per API process. Jobs outside these bounds are not silently reported as
 fully indexed. Scans/handwriting and complex layouts can still need review;
 legacy DOC/XLS/PPT require conversion. Existing completed indexes remain; old
 queued Gemini-dependent jobs use the new local path on the next retry sweep.
+
+## Gemini allowances and lower-usage chat
+
+Gemini chat/analysis now have atomic, key-independent per-user and installation
+UTC attempt limits (defaults **20/user/day**, **200/installation/day**), configured
+in the admin Gemini panel. Non-admin accounts need explicit permission to use
+system keys; personal keys remain subject to the same user/installation limits.
+Failures and fallback generation attempts count; cached analysis does not. Zero
+blocks new requests. Provider 429/quota errors stop key rotation rather than
+attempting to bypass shared Google project quotas. Administrative connectivity
+probes retain their separate per-key budgets.
+
+Long-document chat normally retrieves local keyword-matched excerpts up to 8,000
+characters; explicit full-text/general-summary requests use up to 60,000. This
+is not semantic retrieval and may need a rephrased question or full-text mode.
+Analysis is reused using a source-text hash unless text changes or an authorized
+user explicitly reanalyzes. These limits are not token balances or cost quotes;
+see [operational details](docs/UI-DEPLOYMENT.md#حصص-gemini-وتقليل-الاستهلاك).

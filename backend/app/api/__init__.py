@@ -19,3 +19,6 @@ api_router.include_router(folders.router, prefix="/folders", tags=["folders"])
 api_router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
 
 api_router.include_router(relationships.router, prefix="/relationships", tags=["relationships"])
+
+from app.api import ai_policy
+api_router.include_router(ai_policy.router, tags=["ai-policy"])
