@@ -20,7 +20,7 @@ def verify():
     with tempfile.TemporaryDirectory(prefix='archive-native-smoke-') as directory:
         root = Path(directory)
         image = Image.new('RGB', (1400, 330), 'white')
-        font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 64)
+        font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 64, layout_engine=ImageFont.Layout.BASIC)
         draw = ImageDraw.Draw(image)
         draw.text((60, 40), 'ARCHIVE TEST 123', font=font, fill='black')
         draw.text((60, 170), get_display(arabic_reshaper.reshape('مرحبا بالعالم')), font=font, fill='black')
@@ -44,7 +44,7 @@ def verify():
             if mime == 'application/pdf':
                 assert sentence in result['text'] and result['pages'] == 2 and result['ocr_pages'] == 1, 'Mixed PDF text/OCR routing failed'
             else:
-                assert any('\u0621' <= char <= '\u064a' for char in result['text']), 'Synthetic Arabic text not recognized'
+                assert any('\u0621' <= char <= '\u064a' for char in result['text']), f'Synthetic Arabic text not recognized: {result["text"]!r}'
     print('Local OCR smoke passed: Arabic/English image and mixed native/scanned PDF; no Gemini requests.')
 
 
