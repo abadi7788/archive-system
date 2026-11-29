@@ -63,3 +63,13 @@ Back up the database before running migrations. `create_all` does not alter exis
 - The API currently processes OCR inline during upload. Quota-exhausted documents are marked queued, but a persistent worker/retry scheduler and admin notification delivery must be configured separately for automated retries.
 - Storage provider selection is process-local; migrating providers requires copying encrypted objects while preserving IDs and key configuration. Backups are on-demand (not scheduled); cloud replication is not enabled.
 - Use TLS, a secret manager, strong non-default credentials, reviewed database migrations, backups, rate limiting and an external audit-log retention policy before production.
+
+## Verified production Python dependencies
+
+The backend image installs from `backend/requirements.lock` (Python 3.12/Linux),
+not the floating development ranges in `backend/requirements.txt`. The build
+fetches wheels from PyPI with mandatory SHA-256 checks, retries failed downloads
+in fresh temporary directories, and installs offline only after verification.
+Persistent integrity failures stop the build; never disable verification or
+replace an expected hash with an untrusted download's hash. See
+[deployment diagnostics](docs/UI-DEPLOYMENT.md) for lock regeneration and validation limits.
