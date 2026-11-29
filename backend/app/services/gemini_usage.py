@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from app.db import SessionLocal
 from app.models.gemini_usage import GeminiUsage
+from app.services.gemini_models import cached_model, model_name
+from app.core.config import settings
 
 
 def fingerprint(value: str) -> str:
@@ -95,8 +97,24 @@ async def usage_snapshot(db, value: str) -> dict:
     return {'requests_today': used, 'daily_limit': limit, 'remaining_estimate': max(0, limit-used),
             'status': status, 'reason': reason, 'retry_at': row.retry_after.isoformat() if cooling else None,
             'checked_at': row.checked_at.isoformat() if row and row.checked_at else None,
+            'resolved_model': cached_model(row, fingerprint(settings.gemini_model)),
             'usage_day': now.date().isoformat(), 'reset_timezone': 'UTC'}
 
 
 async def mark_disabled(value: str) -> None:
     await record_result(value, 'invalid_key')
+
+
+async def preferred_model(value: str, configured: str) -> str:
+    async with SessionLocal() as db:
+        row = await db.get(GeminiUsage, fingerprint(value))
+        return cached_model(row, fingerprint(configured)) or configured
+
+
+async def remember_model(value: str, configured: str, resolved: str | None) -> None:
+    async with SessionLocal() as db:
+        row = await locked_usage(db, value)
+        row.resolved_model = model_name(resolved)
+        row.model_preference = fingerprint(configured) if row.resolved_model else None
+        row.model_verified_at = datetime.now(timezone.utc) if row.resolved_model else None
+        await db.commit()

@@ -401,3 +401,49 @@ class AdminAuditIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNotNone(legacy.retry_after)
                         self.assertTrue(daily.quota_exhausted)
                         self.assertEqual(daily.last_error_code, 'provider_daily_limit')
+
+    async def test_model_discovery_probe_persists_selection_and_wakes_queue(self):
+        from app.services.gemini_usage import usage_snapshot
+        from app.services.gemini_service import GeminiOCRService
+        secret = 'AIzaModel_' + self.prefix
+        created = await self.client.post('/api/v1/admin/gemini-keys', headers=self.headers,
+                                         json={'label': self.prefix, 'api_key': secret, 'daily_limit': 4})
+        error = RuntimeError('model not found private provider payload ' + secret)
+        error.code = 404
+        provider = AsyncMock(side_effect=[error, SimpleNamespace(text='OK'), SimpleNamespace(text='Answer')])
+        listing = AsyncMock(return_value=SimpleNamespace(page=[SimpleNamespace(name='models/gemini-2.0-flash', supported_actions=['generateContent'])], config={}))
+        client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=provider, list=listing), aclose=AsyncMock()))
+        with patch('app.services.gemini_service.genai.Client', return_value=client), patch('app.api.admin.request_ocr_retry') as wake:
+            result = await self.client.post('/api/v1/admin/gemini-keys/' + created.json()['id'] + '/test', headers=self.headers)
+            self.assertTrue(result.json()['ok'], result.text)
+            self.assertEqual(result.json()['model'], 'gemini-2.0-flash')
+            self.assertNotIn(secret, result.text)
+            wake.assert_called_once()
+            with patch('app.services.gemini_service.load_active_db_gemini_keys', AsyncMock(return_value=[('test', secret)])):
+                answer = await GeminiOCRService().ask_document('Question?', 'Answer here')
+                self.assertEqual(answer['answer'], 'Answer')
+        self.assertEqual(provider.call_args.kwargs['model'], 'gemini-2.0-flash')
+        listing.assert_awaited_once()
+        self.assertEqual(client.aio.aclose.await_count, 2)
+        async with self.Session() as db:
+            snapshot = await usage_snapshot(db, secret)
+            self.assertEqual(snapshot['requests_today'], 3)
+            self.assertEqual(snapshot['resolved_model'], 'gemini-2.0-flash')
+        rows = (await self.client.get('/api/v1/admin/gemini-keys', headers=self.headers)).json()
+        row = next(row for row in rows if row['id'] == created.json()['id'])
+        self.assertEqual(row['resolved_model'], 'gemini-2.0-flash')
+
+    async def test_model_fallback_cannot_bypass_local_daily_budget(self):
+        secret = 'AIzaModelLimit_' + self.prefix
+        created = await self.client.post('/api/v1/admin/gemini-keys', headers=self.headers,
+                                         json={'label': self.prefix, 'api_key': secret, 'daily_limit': 1})
+        error = RuntimeError('model not found')
+        error.code = 404
+        provider = AsyncMock(side_effect=error)
+        listing = AsyncMock(return_value=SimpleNamespace(page=[SimpleNamespace(name='models/gemini-2.0-flash', supported_actions=['generateContent'])], config={}))
+        client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=provider, list=listing), aclose=AsyncMock()))
+        with patch('app.services.gemini_service.genai.Client', return_value=client), patch('app.api.admin.request_ocr_retry') as wake:
+            result = await self.client.post('/api/v1/admin/gemini-keys/' + created.json()['id'] + '/test', headers=self.headers)
+        self.assertEqual(result.json()['code'], 'daily_limit')
+        provider.assert_awaited_once()
+        wake.assert_not_called()

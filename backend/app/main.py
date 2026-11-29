@@ -20,6 +20,9 @@ async def lifespan(_: FastAPI):
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS retry_after TIMESTAMPTZ"))
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS last_error_code VARCHAR(48)"))
         await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ"))
+        await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS resolved_model VARCHAR(150)"))
+        await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS model_preference VARCHAR(64)"))
+        await conn.execute(text("ALTER TABLE gemini_usage ADD COLUMN IF NOT EXISTS model_verified_at TIMESTAMPTZ"))
         # Old releases treated any 429 as an all-day ban. Recover those flags once;
         # genuine daily-provider bans created by this release carry a reason code.
         await conn.execute(text("UPDATE gemini_usage SET quota_exhausted = FALSE, retry_after = NOW() + INTERVAL '60 seconds', last_error_code = 'rate_limited' WHERE quota_exhausted = TRUE AND last_error_code IS NULL"))
