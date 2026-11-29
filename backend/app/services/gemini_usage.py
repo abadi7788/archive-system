@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from app.db import SessionLocal
 from app.models.gemini_usage import GeminiUsage
+from app.services.gemini_diagnostics import safe_diagnostic
 from app.services.gemini_models import cached_model, model_name
 from app.core.config import settings
 
@@ -48,22 +49,24 @@ async def reserve_request(value: str, *, probe: bool = False) -> bool:
         return allowed
 
 
-async def mark_exhausted(value: str, retry_seconds: float = 60, *, daily: bool = False) -> None:
+async def mark_exhausted(value: str, retry_seconds: float = 60, *, daily: bool = False, diagnostic: dict | None = None) -> None:
     async with SessionLocal() as db:
         row = await locked_usage(db, value)
         row.quota_exhausted = daily
         row.retry_after = datetime.now(timezone.utc) + timedelta(seconds=max(5, min(3600, retry_seconds))) if not daily else None
         row.last_error_code = 'provider_daily_limit' if daily else 'rate_limited'
         row.checked_at = datetime.now(timezone.utc)
+        row.last_diagnostic = safe_diagnostic(diagnostic)
         await db.commit()
 
 
-async def record_result(value: str, code: str) -> None:
+async def record_result(value: str, code: str, *, diagnostic: dict | None = None) -> None:
     assert code in {'ready', 'invalid_key', 'model_unavailable', 'provider_unavailable', 'network_error', 'invalid_response', 'region_unsupported'}
     async with SessionLocal() as db:
         row = await locked_usage(db, value)
         row.last_error_code = code
         row.checked_at = datetime.now(timezone.utc)
+        row.last_diagnostic = safe_diagnostic(diagnostic)
         if code == 'ready':
             row.provider_disabled = False
             row.quota_exhausted = False
@@ -71,6 +74,10 @@ async def record_result(value: str, code: str) -> None:
         elif code == 'invalid_key':
             row.provider_disabled = True
         else:
+            # A newer HTTP rejection is not proof of an invalid key. In particular,
+            # replace old blanket-403 permanent flags with a bounded cooldown.
+            if row.last_diagnostic and row.last_diagnostic.get('http_status'):
+                row.provider_disabled = False
             row.retry_after = datetime.now(timezone.utc) + timedelta(seconds=60)
         await db.commit()
 
@@ -98,6 +105,7 @@ async def usage_snapshot(db, value: str) -> dict:
             'status': status, 'reason': reason, 'retry_at': row.retry_after.isoformat() if cooling else None,
             'checked_at': row.checked_at.isoformat() if row and row.checked_at else None,
             'resolved_model': cached_model(row, fingerprint(settings.gemini_model)),
+            'diagnostic': safe_diagnostic(row.last_diagnostic) if row else None,
             'usage_day': now.date().isoformat(), 'reset_timezone': 'UTC'}
 
 

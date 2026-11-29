@@ -1,5 +1,6 @@
 import { getTranslations, LANGUAGES } from '../app/lib/i18n';
 import { GEMINI_TEXT, indexingMessage } from '../app/lib/geminiI18n';
+import { DIAGNOSTIC_TEXT, diagnosticReason, type GeminiDiagnostic } from '../app/lib/geminiDiagnosticsI18n';
 import { cleanNotice, uploadNotice } from '../app/lib/workflowI18n';
 import { test, expect, type Page } from '@playwright/test';
 
@@ -850,7 +851,7 @@ for (const { code } of LANGUAGES) {
     let rows = [
       { id: 'key-a', label: 'Primary key', kind: 'system', masked_key: '••••AAAA', is_active: true, status: 'active', reason: 'unchecked', resolved_model: '', requests_today: 0, daily_limit: 1500, remaining_estimate: 1500 },
       { id: 'key-b', label: 'Backup key', kind: 'system', masked_key: '••••BBBB', is_active: true, status: 'limited', reason: 'rate_limited', retry_at: '2026-11-27T12:02:00Z', requests_today: 3, daily_limit: 1500, remaining_estimate: 1497 },
-      { id: 'employee', label: 'Employee key', kind: 'user', masked_key: '••••CCCC', is_active: true, status: 'disabled', reason: 'invalid_key', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
+      { id: 'employee', label: 'Employee key', kind: 'user', diagnostic: null as GeminiDiagnostic | null, masked_key: '••••CCCC', is_active: true, status: 'disabled', reason: 'invalid_key', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
       { id: 'env', label: 'Deployment key', kind: 'environment', masked_key: '••••DDDD', is_active: true, status: 'limited', reason: 'model_unavailable', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
     ];
     const mutations: any[] = [];
@@ -860,7 +861,8 @@ for (const { code } of LANGUAGES) {
       if (method === 'GET') return route.fulfill({ json: rows });
       if (path.endsWith('/test')) {
         const row = rows.find(row => path.includes(row.id))!;
-        const ok = row.kind === 'system'; row.reason = ok ? 'ready' : 'invalid_key'; row.status = ok ? 'active' : 'disabled';
+        const ok = row.kind === 'system'; row.reason = ok ? 'ready' : 'provider_unavailable'; row.status = ok ? 'active' : 'limited';
+        if ('diagnostic' in row) row.diagnostic = ok ? null : { reason: 'api_disabled', http_status: 403, provider_status: 'PERMISSION_DENIED', stage: 'generate' };
         if ('resolved_model' in row) row.resolved_model = ok ? 'gemini-2.0-flash' : '';
         return route.fulfill({ json: { ok, code: row.reason, model: 'gemini-test-model' } });
       }
@@ -892,7 +894,11 @@ for (const { code } of LANGUAGES) {
     expect(mutations[0]).toEqual({ make_primary: true });
     const employee = page.getByRole('article', { name: 'Employee key', exact: true });
     await employee.getByRole('button', { name: t.testConnection, exact: true }).click();
-    await expect(employee.getByRole('status')).toHaveText(c.invalid_key);
+    await expect(employee.getByRole('status')).toHaveText(c.provider_unavailable);
+    const diagnostic = employee.getByLabel(DIAGNOSTIC_TEXT[code].title, { exact: true });
+    await expect(diagnostic).toContainText('HTTP 403');
+    await expect(diagnostic).toContainText('PERMISSION_DENIED');
+    await expect(diagnostic).toContainText(DIAGNOSTIC_TEXT[code].api_disabled);
     await expect(employee.getByRole('button', { name: c.makePrimary, exact: true })).toHaveCount(0);
     await backup.locator('summary').click();
     await backup.getByRole('spinbutton').fill('300');
@@ -922,6 +928,41 @@ test('queued images and PDFs show a translated actionable reason, not provider e
   await expect(page.getByText(GEMINI_TEXT.ar.rate_limited, { exact: true })).toBeVisible();
   for (const { code } of LANGUAGES) {
     expect(Object.keys(GEMINI_TEXT[code])).toEqual(Object.keys(GEMINI_TEXT.en));
+    expect(Object.keys(DIAGNOSTIC_TEXT[code])).toEqual(Object.keys(DIAGNOSTIC_TEXT.en));
+    expect(diagnosticReason('provider-secret-should-not-render', code)).toBe(DIAGNOSTIC_TEXT[code].unknown_error);
     expect(indexingMessage('provider-secret-should-not-render', code)).toBe(GEMINI_TEXT[code].keys_unavailable);
   }
+});
+
+test('Gemini diagnostic details distinguish transport errors, omit raw fields and clear on success', async ({ page }) => {
+  await mockApi(page); await loginFixture(page);
+  const t = getTranslations('ar'), d = DIAGNOSTIC_TEXT.ar;
+  let tests = 0;
+  const row = { id: 'diagnostic-key', label: 'Diagnostic key', kind: 'system', masked_key: '••••TEST', is_active: true,
+    status: 'limited', reason: 'network_error', requests_today: 1, daily_limit: 10, remaining_estimate: 9,
+    diagnostic: { reason: 'tls_error', provider_status: 'PRIVATE_PROVIDER_BODY', stage: 'generate', message: 'PRIVATE_PROVIDER_BODY' } as Record<string, unknown> | null };
+  await page.route(/\/api\/v1\/admin\/gemini-/, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/gemini-status')) return route.fulfill({ json: { model: 'gemini-test', queued: 1, processing: 0, failed: 0, reasons: {} } });
+    if (path.endsWith('/test')) {
+      tests += 1;
+      row.reason = tests === 1 ? 'network_error' : 'ready';
+      row.diagnostic = tests === 1 ? { reason: 'timeout', stage: 'generate' } : null;
+      return route.fulfill({ json: { ok: tests > 1, code: row.reason, diagnostic: row.diagnostic } });
+    }
+    return route.fulfill({ json: [row] });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: t.navSettings, exact: true }).click();
+  await page.getByRole('button', { name: t.tabAdmin, exact: true }).click();
+  await page.getByRole('button', { name: t.adminGemini, exact: true }).click();
+  const card = page.getByRole('article', { name: 'Diagnostic key', exact: true });
+  await expect(card.getByLabel(d.title, { exact: true })).toContainText(d.tls_error);
+  await expect(card).not.toContainText('PRIVATE_PROVIDER_BODY');
+  await expect(card).not.toContainText('HTTP');
+  await card.getByRole('button', { name: t.testConnection, exact: true }).click();
+  await expect(card.getByLabel(d.title, { exact: true })).toContainText(d.timeout);
+  await card.getByRole('button', { name: t.testConnection, exact: true }).click();
+  await expect(card.getByRole('status')).toHaveText(GEMINI_TEXT.ar.ready);
+  await expect(card.getByLabel(d.title, { exact: true })).toHaveCount(0);
 });

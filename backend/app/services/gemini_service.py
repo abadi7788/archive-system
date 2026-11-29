@@ -23,6 +23,7 @@ from app.db import SessionLocal
 from app.models.system_api_key import SystemAPIKey
 from app.services.gemini_usage import reserve_request, mark_exhausted, record_result, usage_snapshot, preferred_model, remember_model
 
+from app.services.gemini_diagnostics import provider_diagnostic
 from app.services.gemini_models import flash_candidates, MAX_DISCOVERY_PAGES, MAX_FALLBACK_MODELS
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ def _is_quota_error(exc: Exception) -> bool:
 
 def provider_failure(exc: Exception) -> tuple[str, float, bool]:
     """Classify in memory; raw provider errors must never be stored or returned."""
+    diagnostic = provider_diagnostic(exc)
+    detail = diagnostic['reason']
     message = str(exc).lower()
     code = str(getattr(exc, 'code', None) or getattr(exc, 'status_code', None) or getattr(getattr(exc, 'response', None), 'status_code', ''))
     if _is_quota_error(exc):
@@ -92,11 +95,11 @@ def provider_failure(exc: Exception) -> tuple[str, float, bool]:
         return ('provider_daily_limit' if daily else 'rate_limited'), max(5, min(3600, delay)), daily
     if any(word in message for word in ('location is not supported', 'region is not supported', 'unsupported country', 'not available in your country')):
         return 'region_unsupported', 60, False
-    if code in {'401', '403'} or any(word in message for word in ('api_key_invalid', 'api key not valid', 'invalid api key', 'permission_denied')):
+    if detail == 'key_invalid':
         return 'invalid_key', 0, False
     if code == '404' or 'model not found' in message or 'not supported for generatecontent' in message:
         return 'model_unavailable', 60, False
-    if isinstance(exc, (TimeoutError, ConnectionError, OSError)) or any(word in type(exc).__name__.lower() for word in ('connect', 'timeout', 'network')):
+    if detail in {'timeout', 'dns_error', 'tls_error', 'connection_error'}:
         return 'network_error', 60, False
     if isinstance(exc, (ValueError, json.JSONDecodeError)):
         return 'invalid_response', 60, False
@@ -109,14 +112,15 @@ class BudgetBlocked(RuntimeError):
         super().__init__('Gemini local budget blocked')
 
 
-async def persist_failure(value: str, exc: Exception) -> str:
+async def persist_failure(value: str, exc: Exception, *, stage: str = 'generate') -> str:
     if isinstance(exc, BudgetBlocked):
         return exc.reason
     reason, seconds, daily = provider_failure(exc)
+    diagnostic = provider_diagnostic(exc, stage=stage)
     if reason in {'rate_limited', 'provider_daily_limit'}:
-        await mark_exhausted(value, seconds, daily=daily)
+        await mark_exhausted(value, seconds, daily=daily, diagnostic=diagnostic)
     else:
-        await record_result(value, reason)
+        await record_result(value, reason, diagnostic=diagnostic)
     return reason
 
 
@@ -162,20 +166,23 @@ class GeminiOCRService:
     def __init__(self, model: str | None = None):
         self.model = model or settings.gemini_model
 
-    async def _generate(self, client, key: str, *, counted: bool, probe: bool = False, **request):
+    async def _generate(self, client, key: str, *, counted: bool, probe: bool = False, diagnostic_context: dict | None = None, **request):
         """First attempt is already reserved by the caller; reserve every fallback.
 
         One discovery, at most three list pages and two alternative generations.
         The caller's single deadline includes discovery and all generations.
         """
+        context = diagnostic_context if diagnostic_context is not None else {}
         selected = await preferred_model(key, self.model) if counted else self.model
         try:
+            context['stage'] = 'generate'
             return await client.aio.models.generate_content(model=selected, **request), selected
         except Exception as original:
             if provider_failure(original)[0] != 'model_unavailable':
                 raise
             if counted:
                 await remember_model(key, self.model, None)
+            context['stage'] = 'model_list'
             pager = await client.aio.models.list(config=types.ListModelsConfig(page_size=100))
             listed = list(pager.page)
             for _ in range(MAX_DISCOVERY_PAGES - 1):
@@ -189,12 +196,14 @@ class GeminiOCRService:
                 if counted and not await reserve_request(key, probe=probe):
                     raise BudgetBlocked(await blocked_reason(key))
                 try:
+                    context['stage'] = 'generate'
                     response = await client.aio.models.generate_content(model=candidate, **request)
                     return response, candidate
                 except Exception as exc:
                     if provider_failure(exc)[0] != 'model_unavailable':
                         raise
                     last_error = exc
+            context['stage'] = 'generate'
             raise last_error
 
     @staticmethod
@@ -243,17 +252,19 @@ class GeminiOCRService:
         if not await reserve_request(cleaned, probe=True):
             return {'ok': False, 'code': 'daily_limit', 'model': self.model}
         client = None
+        diagnostic_context = {'stage': 'client'}
         try:
             client = genai.Client(api_key=cleaned, http_options=types.HttpOptions(timeout=15000))
-            response, selected = await asyncio.wait_for(self._generate(client, cleaned, counted=True, probe=True,
+            response, selected = await asyncio.wait_for(self._generate(client, cleaned, counted=True, probe=True, diagnostic_context=diagnostic_context,
                 contents=[types.Part.from_bytes(data=PROBE_IMAGE, mime_type='image/png'), 'Reply OK if the image is received.'],
                 config=types.GenerateContentConfig(max_output_tokens=16, temperature=0)), timeout=15)
             await remember_model(cleaned, self.model, selected)
             await record_result(cleaned, 'ready')
             return {'ok': True, 'code': 'ready', 'model': selected}
         except Exception as exc:
-            reason = await persist_failure(cleaned, exc)
-            return {'ok': False, 'code': reason, 'model': self.model}
+            reason = await persist_failure(cleaned, exc, stage=diagnostic_context['stage'])
+            return {'ok': False, 'code': reason, 'model': self.model,
+                    'diagnostic': None if isinstance(exc, BudgetBlocked) else provider_diagnostic(exc, stage=diagnostic_context['stage'])}
         finally:
             if client:
                 close = getattr(client.aio, 'aclose', None)
@@ -292,10 +303,11 @@ class GeminiOCRService:
                 reasons.append(await blocked_reason(key.value))
                 continue
             client = None
+            diagnostic_context = {'stage': 'client'}
             try:
                 client = genai.Client(api_key=key.value, http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)))
                 response, selected = await asyncio.wait_for(
-                    self._generate(client, key.value, counted=system_keys is None,
+                    self._generate(client, key.value, counted=system_keys is None, diagnostic_context=diagnostic_context,
                         contents=[types.Part.from_bytes(data=content, mime_type=mime_type), OCR_PROMPT],
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
@@ -314,7 +326,7 @@ class GeminiOCRService:
                 result["processed_by_key"] = key.label
                 return result
             except Exception as exc:
-                reason = await persist_failure(key.value, exc) if system_keys is None else provider_failure(exc)[0]
+                reason = await persist_failure(key.value, exc, stage=diagnostic_context['stage']) if system_keys is None else provider_failure(exc)[0]
                 reasons.append(reason)
                 logger.info('Gemini request deferred (%s); trying next key', reason)
             finally:
@@ -361,10 +373,11 @@ class GeminiOCRService:
                 reasons.append(await blocked_reason(key.value))
                 continue
             client = None
+            diagnostic_context = {'stage': 'client'}
             try:
                 client = genai.Client(api_key=key.value, http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)))
                 response, selected = await asyncio.wait_for(
-                    self._generate(client, key.value, counted=system_keys is None,
+                    self._generate(client, key.value, counted=system_keys is None, diagnostic_context=diagnostic_context,
                         contents=prompt,
                         config=types.GenerateContentConfig(temperature=0.2, system_instruction=system_instruction),
                     ),
@@ -378,7 +391,7 @@ class GeminiOCRService:
                     await record_result(key.value, 'ready')
                 return {"answer": answer, "processed_by_key": key.label}
             except Exception as exc:
-                reason = await persist_failure(key.value, exc) if system_keys is None else provider_failure(exc)[0]
+                reason = await persist_failure(key.value, exc, stage=diagnostic_context['stage']) if system_keys is None else provider_failure(exc)[0]
                 reasons.append(reason)
                 logger.info('Gemini request deferred (%s); trying next key', reason)
             finally:

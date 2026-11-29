@@ -10,7 +10,7 @@ const en = {
   ready: 'Connection verified', unchecked: 'Not tested yet', missing_key: 'No Gemini key configured', keys_unavailable: 'Waiting for an available Gemini key',
   invalid_key: 'Key rejected or lacks permission', unreadable_key: 'Stored key cannot be decrypted; replace it', daily_limit: 'Local daily request budget reached',
   provider_daily_limit: 'Google daily quota reached', rate_limited: 'Temporary Google rate limit; automatic retry', model_unavailable: 'No compatible Flash model found; check Google model access',
-  provider_unavailable: 'Gemini temporarily unavailable; automatic retry', network_error: 'Cannot reach Gemini; check server internet access',
+  provider_unavailable: 'Gemini request failed; ask an administrator to review key diagnostics', network_error: 'Could not complete the Gemini connection; review error details',
   invalid_response: 'Unreadable Gemini response; automatic retry', extraction_failed: 'Could not extract text; file needs review',
 };
 type Copy = typeof en;
@@ -28,7 +28,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'تم التحقق من الاتصال', unchecked: 'لم يُختبر بعد', missing_key: 'لم يُضف مفتاح Gemini', keys_unavailable: 'بانتظار مفتاح Gemini متاح',
     invalid_key: 'المفتاح مرفوض أو لا يملك الصلاحية', unreadable_key: 'تعذر فك تشفير المفتاح المحفوظ؛ استبدله', daily_limit: 'وصل للحد اليومي المحدد داخل النظام',
     provider_daily_limit: 'انتهت الحصة اليومية لدى Google', rate_limited: 'حد طلبات مؤقت لدى Google؛ ستُعاد المحاولة تلقائيًا', model_unavailable: 'لم يُعثر على نموذج Flash متوافق؛ راجع إتاحة النماذج لدى Google',
-    provider_unavailable: 'Gemini غير متاح مؤقتًا؛ ستُعاد المحاولة تلقائيًا', network_error: 'تعذر الوصول إلى Gemini؛ تحقق من إنترنت السيرفر',
+    provider_unavailable: 'تعذر إتمام طلب Gemini؛ راجع تفاصيل المفتاح لدى المسؤول', network_error: 'تعذر إتمام الاتصال بـGemini؛ راجع تفاصيل الخطأ',
     invalid_response: 'تعذر قراءة استجابة Gemini؛ ستُعاد المحاولة تلقائيًا', extraction_failed: 'تعذر استخراج النص؛ يلزم فحص الملف',
   },
   fr: {
@@ -41,7 +41,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'Connexion vérifiée', unchecked: 'Pas encore testée', missing_key: 'Aucune clé Gemini configurée', keys_unavailable: 'En attente d’une clé Gemini disponible',
     invalid_key: 'Clé refusée ou autorisation manquante', unreadable_key: 'Clé indéchiffrable ; remplacez-la', daily_limit: 'Budget quotidien local atteint',
     provider_daily_limit: 'Quota quotidien Google atteint', rate_limited: 'Limite temporaire Google ; nouvel essai automatique', model_unavailable: 'Aucun modèle Flash compatible trouvé ; vérifiez l’accès Google',
-    provider_unavailable: 'Gemini temporairement indisponible ; nouvel essai automatique', network_error: 'Gemini inaccessible ; vérifiez Internet sur le serveur',
+    provider_unavailable: 'La requête Gemini a échoué ; demandez à l’administrateur de vérifier le diagnostic de la clé', network_error: 'Connexion Gemini non aboutie ; consultez les détails de l’erreur',
     invalid_response: 'Réponse Gemini illisible ; nouvel essai automatique', extraction_failed: 'Extraction impossible ; vérifiez le fichier',
   },
   es: {
@@ -54,7 +54,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'Conexión verificada', unchecked: 'Sin probar', missing_key: 'No hay clave Gemini configurada', keys_unavailable: 'Esperando una clave Gemini disponible',
     invalid_key: 'Clave rechazada o sin permiso', unreadable_key: 'No se puede descifrar la clave; sustitúyala', daily_limit: 'Límite diario local alcanzado',
     provider_daily_limit: 'Cuota diaria de Google agotada', rate_limited: 'Límite temporal de Google; reintento automático', model_unavailable: 'No se encontró un modelo Flash compatible; revise el acceso en Google',
-    provider_unavailable: 'Gemini no disponible temporalmente; reintento automático', network_error: 'No se puede acceder a Gemini; revise Internet del servidor',
+    provider_unavailable: 'Falló la solicitud de Gemini; pida al administrador que revise el diagnóstico de la clave', network_error: 'No se pudo completar la conexión con Gemini; revise los detalles del error',
     invalid_response: 'Respuesta Gemini ilegible; reintento automático', extraction_failed: 'No se pudo extraer texto; revise el archivo',
   },
   tr: {
@@ -67,7 +67,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'Bağlantı doğrulandı', unchecked: 'Henüz test edilmedi', missing_key: 'Gemini anahtarı eklenmemiş', keys_unavailable: 'Kullanılabilir Gemini anahtarı bekleniyor',
     invalid_key: 'Anahtar reddedildi veya izin yok', unreadable_key: 'Anahtarın şifresi çözülemedi; değiştirin', daily_limit: 'Yerel günlük sınıra ulaşıldı',
     provider_daily_limit: 'Google günlük kotası doldu', rate_limited: 'Geçici Google hız sınırı; otomatik yeniden deneme', model_unavailable: 'Uyumlu Flash modeli bulunamadı; Google model erişimini kontrol edin',
-    provider_unavailable: 'Gemini geçici olarak kullanılamıyor; otomatik yeniden deneme', network_error: 'Gemini erişilemiyor; sunucu internetini kontrol edin',
+    provider_unavailable: 'Gemini isteği başarısız; yöneticiden anahtar tanısını incelemesini isteyin', network_error: 'Gemini bağlantısı tamamlanamadı; hata ayrıntılarını inceleyin',
     invalid_response: 'Gemini yanıtı okunamadı; otomatik yeniden deneme', extraction_failed: 'Metin çıkarılamadı; dosyayı kontrol edin',
   },
   de: {
@@ -80,7 +80,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'Verbindung geprüft', unchecked: 'Noch nicht getestet', missing_key: 'Kein Gemini-Schlüssel konfiguriert', keys_unavailable: 'Warten auf verfügbaren Gemini-Schlüssel',
     invalid_key: 'Schlüssel abgelehnt oder ohne Berechtigung', unreadable_key: 'Schlüssel nicht entschlüsselbar; ersetzen', daily_limit: 'Lokales Tageslimit erreicht',
     provider_daily_limit: 'Google-Tageskontingent erreicht', rate_limited: 'Temporäres Google-Limit; automatischer Neuversuch', model_unavailable: 'Kein kompatibles Flash-Modell gefunden; Google-Modellzugriff prüfen',
-    provider_unavailable: 'Gemini vorübergehend nicht verfügbar; automatischer Neuversuch', network_error: 'Gemini nicht erreichbar; Server-Internet prüfen',
+    provider_unavailable: 'Gemini-Anfrage fehlgeschlagen; Schlüssel-Diagnose durch Administrator prüfen lassen', network_error: 'Gemini-Verbindung nicht abgeschlossen; Fehlerdetails prüfen',
     invalid_response: 'Gemini-Antwort nicht lesbar; automatischer Neuversuch', extraction_failed: 'Textextraktion fehlgeschlagen; Datei prüfen',
   },
   ru: {
@@ -93,7 +93,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'Подключение проверено', unchecked: 'Ещё не проверен', missing_key: 'Ключ Gemini не настроен', keys_unavailable: 'Ожидание доступного ключа Gemini',
     invalid_key: 'Ключ отклонён или нет разрешения', unreadable_key: 'Ключ не расшифрован; замените его', daily_limit: 'Достигнут локальный суточный лимит',
     provider_daily_limit: 'Исчерпана суточная квота Google', rate_limited: 'Временный лимит Google; автоматический повтор', model_unavailable: 'Совместимая модель Flash не найдена; проверьте доступ в Google',
-    provider_unavailable: 'Gemini временно недоступен; автоматический повтор', network_error: 'Нет связи с Gemini; проверьте интернет сервера',
+    provider_unavailable: 'Запрос Gemini не выполнен; попросите администратора проверить диагностику ключа', network_error: 'Не удалось завершить соединение с Gemini; проверьте подробности ошибки',
     invalid_response: 'Ответ Gemini не читается; автоматический повтор', extraction_failed: 'Текст не извлечён; проверьте файл',
   },
   zh: {
@@ -106,7 +106,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: '连接已验证', unchecked: '尚未测试', missing_key: '未配置 Gemini 密钥', keys_unavailable: '等待可用的 Gemini 密钥',
     invalid_key: '密钥被拒绝或无权限', unreadable_key: '无法解密密钥，请替换', daily_limit: '已达本地每日请求上限',
     provider_daily_limit: 'Google 每日配额已用尽', rate_limited: 'Google 临时限流，将自动重试', model_unavailable: '未找到兼容的 Flash 模型，请检查 Google 模型访问权限',
-    provider_unavailable: 'Gemini 暂时不可用，将自动重试', network_error: '无法连接 Gemini，请检查服务器网络',
+    provider_unavailable: 'Gemini 请求失败；请管理员检查密钥诊断信息', network_error: '无法完成 Gemini 连接；请查看错误详情',
     invalid_response: '无法读取 Gemini 响应，将自动重试', extraction_failed: '文本提取失败，请检查文件',
   },
   ja: {
@@ -119,7 +119,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: '接続を確認しました', unchecked: '未テスト', missing_key: 'Gemini キーが未設定です', keys_unavailable: '利用可能な Gemini キーを待機中',
     invalid_key: 'キーが拒否されたか権限がありません', unreadable_key: 'キーを復号できません。置き換えてください', daily_limit: 'ローカルの日次上限に達しました',
     provider_daily_limit: 'Google の日次割り当てに達しました', rate_limited: 'Google の一時的な制限。自動再試行します', model_unavailable: '互換性のある Flash モデルが見つかりません。Google のモデルアクセスを確認してください',
-    provider_unavailable: 'Gemini が一時利用不可。自動再試行します', network_error: 'Gemini に接続できません。サーバーの通信を確認してください',
+    provider_unavailable: 'Gemini リクエストに失敗しました。管理者にキーの診断確認を依頼してください', network_error: 'Gemini への接続を完了できませんでした。エラー詳細を確認してください',
     invalid_response: 'Gemini の応答を読めません。自動再試行します', extraction_failed: 'テキスト抽出に失敗しました。ファイルを確認してください',
   },
   hi: {
@@ -132,7 +132,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'कनेक्शन सत्यापित', unchecked: 'अभी जाँचा नहीं गया', missing_key: 'Gemini कुंजी जोड़ी नहीं गई', keys_unavailable: 'उपलब्ध Gemini कुंजी की प्रतीक्षा',
     invalid_key: 'कुंजी अस्वीकृत या अनुमति नहीं', unreadable_key: 'कुंजी डिक्रिप्ट नहीं हुई; बदलें', daily_limit: 'स्थानीय दैनिक सीमा पूरी हुई',
     provider_daily_limit: 'Google का दैनिक कोटा समाप्त', rate_limited: 'Google की अस्थायी सीमा; अपने आप फिर प्रयास होगा', model_unavailable: 'संगत Flash मॉडल नहीं मिला; Google मॉडल की पहुँच जाँचें',
-    provider_unavailable: 'Gemini अस्थायी रूप से अनुपलब्ध; फिर प्रयास होगा', network_error: 'Gemini से संपर्क नहीं; सर्वर का इंटरनेट जाँचें',
+    provider_unavailable: 'Gemini अनुरोध विफल; व्यवस्थापक से कुंजी का निदान जाँचने को कहें', network_error: 'Gemini कनेक्शन पूरा नहीं हुआ; त्रुटि का विवरण देखें',
     invalid_response: 'Gemini का उत्तर पढ़ा नहीं गया; फिर प्रयास होगा', extraction_failed: 'पाठ नहीं निकला; फ़ाइल जाँचें',
   },
   ur: {
@@ -145,7 +145,7 @@ export const GEMINI_TEXT: Record<LocaleCode, Copy> = {
     ready: 'کنکشن کی تصدیق ہو گئی', unchecked: 'ابھی جانچا نہیں گیا', missing_key: 'Gemini کی شامل نہیں کی گئی', keys_unavailable: 'دستیاب Gemini کی کا انتظار',
     invalid_key: 'کی مسترد یا اجازت نہیں', unreadable_key: 'کی ڈکرپٹ نہیں ہو سکی؛ تبدیل کریں', daily_limit: 'مقامی روزانہ حد پوری ہو گئی',
     provider_daily_limit: 'Google کا روزانہ کوٹہ ختم', rate_limited: 'Google کی عارضی حد؛ خودکار دوبارہ کوشش ہوگی', model_unavailable: 'مطابقت رکھنے والا Flash ماڈل نہیں ملا؛ Google پر ماڈل کی رسائی دیکھیں',
-    provider_unavailable: 'Gemini عارضی طور پر دستیاب نہیں؛ دوبارہ کوشش ہوگی', network_error: 'Gemini تک رسائی نہیں؛ سرور کا انٹرنیٹ دیکھیں',
+    provider_unavailable: 'Gemini کی درخواست ناکام؛ منتظم سے کی کی تشخیص دیکھنے کو کہیں', network_error: 'Gemini سے رابطہ مکمل نہ ہو سکا؛ خرابی کی تفصیل دیکھیں',
     invalid_response: 'Gemini کا جواب پڑھا نہیں گیا؛ دوبارہ کوشش ہوگی', extraction_failed: 'متن نہیں نکلا؛ فائل دیکھیں',
   },
 };

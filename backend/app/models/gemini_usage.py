@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base
 
@@ -21,3 +22,4 @@ class GeminiUsage(Base):
     resolved_model: Mapped[str | None] = mapped_column(String(150), nullable=True)
     model_preference: Mapped[str | None] = mapped_column(String(64), nullable=True)
     model_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_diagnostic: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
