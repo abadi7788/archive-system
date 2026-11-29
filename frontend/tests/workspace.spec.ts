@@ -848,7 +848,7 @@ for (const { code } of LANGUAGES) {
       sessionStorage.setItem('archive-system-session', JSON.stringify({ token: 'test-token', user: account }));
     }, account);
     let rows = [
-      { id: 'key-a', label: 'Primary key', kind: 'system', masked_key: '••••AAAA', is_active: true, status: 'active', reason: 'unchecked', requests_today: 0, daily_limit: 1500, remaining_estimate: 1500 },
+      { id: 'key-a', label: 'Primary key', kind: 'system', masked_key: '••••AAAA', is_active: true, status: 'active', reason: 'unchecked', resolved_model: '', requests_today: 0, daily_limit: 1500, remaining_estimate: 1500 },
       { id: 'key-b', label: 'Backup key', kind: 'system', masked_key: '••••BBBB', is_active: true, status: 'limited', reason: 'rate_limited', retry_at: '2026-11-27T12:02:00Z', requests_today: 3, daily_limit: 1500, remaining_estimate: 1497 },
       { id: 'employee', label: 'Employee key', kind: 'user', masked_key: '••••CCCC', is_active: true, status: 'disabled', reason: 'invalid_key', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
       { id: 'env', label: 'Deployment key', kind: 'environment', masked_key: '••••DDDD', is_active: true, status: 'limited', reason: 'model_unavailable', requests_today: 1, daily_limit: 1500, remaining_estimate: 1499 },
@@ -861,6 +861,7 @@ for (const { code } of LANGUAGES) {
       if (path.endsWith('/test')) {
         const row = rows.find(row => path.includes(row.id))!;
         const ok = row.kind === 'system'; row.reason = ok ? 'ready' : 'invalid_key'; row.status = ok ? 'active' : 'disabled';
+        if ('resolved_model' in row) row.resolved_model = ok ? 'gemini-2.0-flash' : '';
         return route.fulfill({ json: { ok, code: row.reason, model: 'gemini-test-model' } });
       }
       if (method === 'PATCH') {
@@ -885,6 +886,7 @@ for (const { code } of LANGUAGES) {
     await expect(backup.getByText(c.rate_limited, { exact: true })).toBeVisible();
     await primary.getByRole('button', { name: t.testConnection, exact: true }).click();
     await expect(primary.getByRole('status')).toHaveText(c.ready);
+    await expect(primary.getByText('gemini-2.0-flash', { exact: true })).toBeVisible();
     await backup.getByRole('button', { name: c.makePrimary, exact: true }).click();
     await expect(backup.getByText(c.primary, { exact: true })).toBeVisible();
     expect(mutations[0]).toEqual({ make_primary: true });

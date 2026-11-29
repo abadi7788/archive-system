@@ -21,7 +21,9 @@ from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db import SessionLocal
 from app.models.system_api_key import SystemAPIKey
-from app.services.gemini_usage import reserve_request, mark_exhausted, record_result, usage_snapshot
+from app.services.gemini_usage import reserve_request, mark_exhausted, record_result, usage_snapshot, preferred_model, remember_model
+
+from app.services.gemini_models import flash_candidates, MAX_DISCOVERY_PAGES, MAX_FALLBACK_MODELS
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +103,15 @@ def provider_failure(exc: Exception) -> tuple[str, float, bool]:
     return 'provider_unavailable', 60, False
 
 
+class BudgetBlocked(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__('Gemini local budget blocked')
+
+
 async def persist_failure(value: str, exc: Exception) -> str:
+    if isinstance(exc, BudgetBlocked):
+        return exc.reason
     reason, seconds, daily = provider_failure(exc)
     if reason in {'rate_limited', 'provider_daily_limit'}:
         await mark_exhausted(value, seconds, daily=daily)
@@ -152,6 +162,41 @@ class GeminiOCRService:
     def __init__(self, model: str | None = None):
         self.model = model or settings.gemini_model
 
+    async def _generate(self, client, key: str, *, counted: bool, probe: bool = False, **request):
+        """First attempt is already reserved by the caller; reserve every fallback.
+
+        One discovery, at most three list pages and two alternative generations.
+        The caller's single deadline includes discovery and all generations.
+        """
+        selected = await preferred_model(key, self.model) if counted else self.model
+        try:
+            return await client.aio.models.generate_content(model=selected, **request), selected
+        except Exception as original:
+            if provider_failure(original)[0] != 'model_unavailable':
+                raise
+            if counted:
+                await remember_model(key, self.model, None)
+            pager = await client.aio.models.list(config=types.ListModelsConfig(page_size=100))
+            listed = list(pager.page)
+            for _ in range(MAX_DISCOVERY_PAGES - 1):
+                if not pager.config.get('page_token'):
+                    break
+                await pager.next_page()
+                listed.extend(pager.page)
+            candidates = flash_candidates(listed, {selected})[:MAX_FALLBACK_MODELS]
+            last_error = original
+            for candidate in candidates:
+                if counted and not await reserve_request(key, probe=probe):
+                    raise BudgetBlocked(await blocked_reason(key))
+                try:
+                    response = await client.aio.models.generate_content(model=candidate, **request)
+                    return response, candidate
+                except Exception as exc:
+                    if provider_failure(exc)[0] != 'model_unavailable':
+                        raise
+                    last_error = exc
+            raise last_error
+
     @staticmethod
     def _ordered_keys(
         user_key_encrypted: str | None,
@@ -200,11 +245,12 @@ class GeminiOCRService:
         client = None
         try:
             client = genai.Client(api_key=cleaned, http_options=types.HttpOptions(timeout=15000))
-            await asyncio.wait_for(client.aio.models.generate_content(
-                model=self.model, contents=[types.Part.from_bytes(data=PROBE_IMAGE, mime_type='image/png'), 'Reply OK if the image is received.'],
+            response, selected = await asyncio.wait_for(self._generate(client, cleaned, counted=True, probe=True,
+                contents=[types.Part.from_bytes(data=PROBE_IMAGE, mime_type='image/png'), 'Reply OK if the image is received.'],
                 config=types.GenerateContentConfig(max_output_tokens=16, temperature=0)), timeout=15)
+            await remember_model(cleaned, self.model, selected)
             await record_result(cleaned, 'ready')
-            return {'ok': True, 'code': 'ready', 'model': self.model}
+            return {'ok': True, 'code': 'ready', 'model': selected}
         except Exception as exc:
             reason = await persist_failure(cleaned, exc)
             return {'ok': False, 'code': reason, 'model': self.model}
@@ -248,9 +294,8 @@ class GeminiOCRService:
             client = None
             try:
                 client = genai.Client(api_key=key.value, http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)))
-                response = await asyncio.wait_for(
-                    client.aio.models.generate_content(
-                        model=self.model,
+                response, selected = await asyncio.wait_for(
+                    self._generate(client, key.value, counted=system_keys is None,
                         contents=[types.Part.from_bytes(data=content, mime_type=mime_type), OCR_PROMPT],
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
@@ -264,6 +309,7 @@ class GeminiOCRService:
                 if not isinstance(result, dict) or not isinstance(result.get("extracted_text"), str):
                     raise ValueError("Gemini returned an unexpected OCR response shape")
                 if system_keys is None:
+                    await remember_model(key.value, self.model, selected)
                     await record_result(key.value, 'ready')
                 result["processed_by_key"] = key.label
                 return result
@@ -317,9 +363,8 @@ class GeminiOCRService:
             client = None
             try:
                 client = genai.Client(api_key=key.value, http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)))
-                response = await asyncio.wait_for(
-                    client.aio.models.generate_content(
-                        model=self.model,
+                response, selected = await asyncio.wait_for(
+                    self._generate(client, key.value, counted=system_keys is None,
                         contents=prompt,
                         config=types.GenerateContentConfig(temperature=0.2, system_instruction=system_instruction),
                     ),
@@ -329,6 +374,7 @@ class GeminiOCRService:
                 if not answer:
                     raise ValueError("Gemini returned an empty answer")
                 if system_keys is None:
+                    await remember_model(key.value, self.model, selected)
                     await record_result(key.value, 'ready')
                 return {"answer": answer, "processed_by_key": key.label}
             except Exception as exc:

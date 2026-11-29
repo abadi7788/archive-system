@@ -8,7 +8,7 @@ import { localizeApiError } from '../lib/errorLocalizer';
 import type { LocaleCode } from './types';
 
 type KeyRow = { id: string; label: string; kind: 'system' | 'user' | 'environment'; masked_key: string;
-  is_active: boolean; status: 'active' | 'limited' | 'disabled'; reason?: string; retry_at?: string; checked_at?: string;
+  is_active: boolean; status: 'active' | 'limited' | 'disabled'; reason?: string; resolved_model?: string | null; retry_at?: string; checked_at?: string;
   requests_today: number; daily_limit: number; remaining_estimate: number };
 type Snapshot = { model: string; queued: number; processing: number; failed: number; reasons: Record<string, number> };
 const EMPTY: Snapshot = { model: '—', queued: 0, processing: 0, failed: 0, reasons: {} };
@@ -102,6 +102,7 @@ export default function GeminiKeyPanel({ token, locale }: { token: string; local
             {kind === 'system' && row.is_active && <span className="rounded-lg bg-brand-50 dark:bg-brand-950 text-brand-700 dark:text-brand-200 text-xs font-bold px-2.5 py-1">{row.id === primary ? c.primary : c.backup}</span>}
           </div>
           <p role={result === reason ? 'status' : undefined} className={`text-xs font-semibold leading-relaxed ${ok ? 'text-emerald-700 dark:text-emerald-300' : bad ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'}`}>{!row.is_active ? t.statusInactive : indexingMessage(reason, locale)}</p>
+          {row.resolved_model && <p className="text-xs text-slate-500">{c.model}: <code dir="ltr">{row.resolved_model}</code></p>}
           {row.retry_at && <p className="text-xs text-slate-500">{c.retryAt}: <time dateTime={row.retry_at}>{new Date(row.retry_at).toLocaleTimeString(locale)}</time></p>}
           {row.checked_at && <p className="text-xs text-slate-500">{c.checked}: <time dateTime={row.checked_at}>{new Date(row.checked_at).toLocaleString(locale)}</time></p>}
           <div className="flex flex-wrap gap-2">

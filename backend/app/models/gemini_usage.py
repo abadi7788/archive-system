@@ -18,3 +18,6 @@ class GeminiUsage(Base):
     retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_model: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    model_preference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
